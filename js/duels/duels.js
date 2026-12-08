@@ -296,9 +296,12 @@
         let players = 2;
         if (game === 'poker') {
             const pr = Math.random();
-            if (pr < 0.5) players = 2;
-            else if (pr < 0.8) players = 3;
-            else players = 4;
+            if (pr < 0.4) players = 2;
+            else if (pr < 0.6) players = 3;
+            else if (pr < 0.8) players = 4;
+            else if (pr < 0.9) players = 5;
+            else if (pr < 0.95) players = 6;
+            else players = 7;
         }
 
         let bet = D.utils.randomBetAmount();
@@ -341,7 +344,7 @@
 
             let playersBadge = '';
             if (lobby.game === 'poker') {
-                playersBadge = `<div class="lobby-item-badge" style="background: rgba(0,188,212,0.2); color: #00BCD4; border: 1px solid #00BCD4;"><i class="fas fa-users"></i> ${lobby.players} игрока</div>`;
+                playersBadge = `<div class="lobby-item-badge poker-players-badge">👥 ${lobby.players} игрока</div>`;
             }
 
             card.innerHTML = `
@@ -372,7 +375,7 @@
     };
 
     function addRandomLobby() {
-        if (D.state.lobbies.length >= 21) return;
+        if (D.state.lobbies.length >= 32) return;
         D.state.lobbies.push(makeLobby());
         D.lobby.renderLobbies();
     }
@@ -752,12 +755,13 @@
         }
     };
 
-    D.flow.resolveDuel = function (playerWins, gameType) {
+    D.flow.resolveDuel = function (playerWins, gameType, customPayout, isFold = false) {
         const cg = D.state.currentGame;
         const betValue = cg.playerBetValue;
         const oppValue = cg.opponentBetValue;
         const playerItem = cg.playerItem;
         const opponentItem = cg.opponentItem;
+        
         const label = gameType === 'race' ? '🏁'
                     : gameType === 'blackjack' ? '🃏'
                     : gameType === 'cardbattle' ? '⚔️'
@@ -765,6 +769,21 @@
                     : '🎲';
 
         if (playerWins) {
+            // === ЛОГИКА ПОБЕДЫ В ПОКЕРЕ ===
+            if (gameType === 'poker') {
+                if (playerItem) D.utils.returnItemToInventory(playerItem); // Возврат предмета, если ставили
+                
+                window.globalBalance += customPayout;
+                D.utils.saveBalance();
+                D.utils.updateBalanceDisplay();
+                
+                // Сообщение о победе уже сформировано в poker.js
+                D.dom.duelStatus.textContent = 'Раунд завершён';
+                D.dom.duelStatus.style.color = '#4CAF50';
+                return D.flow.finalizeReturnButton();
+            }
+
+            // === СТАРАЯ ЛОГИКА ПОБЕДЫ ДЛЯ ДРУГИХ ИГР ===
             if (playerItem) {
                 D.utils.returnItemToInventory(playerItem);
             } else {
@@ -772,14 +791,7 @@
             }
 
             let prizeText = '';
-            if (gameType === 'poker' && cg.opponents) {
-                // В покере банк общий
-                const totalOppBet = cg.opponents.reduce((sum, opp) => sum + opp.bet, 0);
-                const rake = totalOppBet * D.consts.RAKE;
-                const netWin = totalOppBet - rake;
-                window.globalBalance += netWin;
-                prizeText = `${D.utils.formatMoney(netWin)} ₽ (комиссия ${D.utils.formatMoney(rake)} ₽)`;
-            } else if (opponentItem) {
+            if (opponentItem) {
                 D.utils.returnItemToInventory(opponentItem);
                 prizeText = `предмет: ${opponentItem.name} (${D.utils.formatMoney(opponentItem.price)} ₽)`;
             } else {
@@ -797,6 +809,21 @@
             D.dom.duelStatus.textContent = 'Раунд завершён';
             D.dom.duelStatus.style.color = '#4CAF50';
         } else {
+            // === ЛОГИКА ПРОИГРЫША ИЛИ ФОЛДА В ПОКЕРЕ ===
+            if (gameType === 'poker') {
+                if (customPayout > 0) {
+                    window.globalBalance += customPayout;
+                    D.utils.saveBalance();
+                    D.utils.updateBalanceDisplay();
+                }
+                
+                // Если игрок сбросил, пишем "Вы вышли", если проиграл в шоудауне - "Раунд завершён"
+                D.dom.duelStatus.textContent = isFold ? 'Вы вышли из игры' : 'Раунд завершён';
+                D.dom.duelStatus.style.color = isFold ? '#aaa' : '#ff5555';
+                return D.flow.finalizeReturnButton();
+            }
+
+            // === СТАРАЯ ЛОГИКА ПРОИГРЫША ДЛЯ ДРУГИХ ИГР ===
             const lostText = playerItem
                 ? `предмет "${playerItem.name}" (${D.utils.formatMoney(betValue)} ₽)`
                 : `${betValue.toLocaleString('ru-RU')} ₽`;

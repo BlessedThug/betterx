@@ -112,12 +112,15 @@
 
         <!-- ============ GAME VIEW ============ -->
         <section id="game-view" class="duels-view" style="display: none;">
-            <button id="leave-btn" class="leave-btn">← Выйти из дуэли</button>
-
-            <button id="poker-help-btn" class="leave-btn" style="display: none; margin-left: 10px; border-color: #00BCD4; color: #00BCD4;">ℹ️ Правила</button>
+            <div style="display: flex; gap: 10px; margin-bottom: 20px; align-items: center;">
+                <button id="leave-btn" class="leave-btn" style="margin-bottom: 0;">← Выйти из дуэли</button>
+            </div>
 
             <div class="duel-header">
-                <div class="duel-title" id="duel-title">ДУЭЛЬ · КОСТИ</div>
+                <div style="display: flex; align-items: center; justify-content: center; gap: 15px; margin-bottom: 8px;">
+                    <div class="duel-title" id="duel-title" style="margin-bottom: 0;">ДУЭЛЬ · КОСТИ</div>
+                    <button id="poker-help-btn" class="poker-help-btn" style="display: none;" title="Правила игры">?</button>
+                </div>
                 <div class="duel-status" id="duel-status">Готовы?</div>
             </div>
 
@@ -275,10 +278,19 @@
                         <!-- Сюда будут добавляться карточки игроков (вас и ботов) -->
                     </div>
                 </div>
+                <div id="poker-hint" class="poker-hint" style="display: none;">
+                    Ваша комбинация: <span id="poker-hand-name" style="color: #4CAF50; font-weight: bold;">—</span>
+                </div>
                 <div class="poker-actions" id="poker-actions" style="display: none;">
                     <button id="poker-fold-btn" class="poker-btn poker-fold">СБРОСИТЬ</button>
                     <button id="poker-call-btn" class="poker-btn poker-call">УРАВНЯТЬ</button>
-                    <button id="poker-raise-btn" class="poker-btn poker-raise">ПОДНЯТЬ</button>
+                    <div class="poker-raise-group">
+                        <span id="poker-min-raise-label" class="poker-min-raise-label">Мин: — 🪙</span>
+                        <div class="poker-raise-input-row">
+                            <input type="number" id="poker-raise-input" min="0" step="10" placeholder="Ставка">
+                            <button id="poker-raise-btn" class="poker-btn poker-raise">ПОДНЯТЬ</button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
@@ -313,6 +325,9 @@
                     <div class="modal-players-item active" data-players="2">2 игрока</div>
                     <div class="modal-players-item" data-players="3">3 игрока</div>
                     <div class="modal-players-item" data-players="4">4 игрока</div>
+                    <div class="modal-players-item" data-players="5">5 игроков</div>
+                    <div class="modal-players-item" data-players="6">6 игроков</div>
+                    <div class="modal-players-item" data-players="7">7 игроков</div>
                 </div>
                 <label class="modal-label">Ставка (₽):</label>
                 <input type="number" id="create-bet-input" placeholder="Например, 1000" min="10" step="10">
@@ -436,43 +451,74 @@
 
         <!-- МОДАЛКА "КАК ИГРАТЬ В ПОКЕР" -->
         <div id="poker-help-modal" class="modal-overlay" style="display: none;">
-            <div class="modal-content" style="max-width: 600px;">
-                <h2 style="color: #00BCD4;">♠️ Как играть в Покер (Холдем)</h2>
+            <div class="modal-content" style="max-width: 700px; max-height: 90vh;">
+                <h2 style="color: #ffb400; text-align: center; margin-bottom: 20px;">♠️ Как играть в Покер (Техасский Холдем)</h2>
+                
                 <div class="cb-help-body" style="color: #ccc; font-size: 14px; line-height: 1.6;">
-                    <p>Ваша цель — собрать <b>лучшую комбинацию из 5 карт</b>, используя 2 ваши карманные карты и 5 общих карт на столе.</p>
+                    <p style="text-align: center; margin-bottom: 20px;">
+                        Ваша цель — собрать <b>лучшую комбинацию из 5 карт</b>, используя 2 ваши карманные карты и 5 общих карт на столе. Побеждает тот, чья комбинация окажется сильнее.
+                    </p>
                     
-                    <h3 style="color: #ffb400; margin-top: 15px; margin-bottom: 8px;">Этапы раздачи</h3>
-                    <ul style="padding-left: 20px; margin-bottom: 15px;">
-                        <li><b>Префлоп:</b> Вы получаете 2 закрытые карты. Игроки делают первые ставки.</li>
-                        <li><b>Флоп:</b> На стол выкладываются 3 общие карты.</li>
-                        <li><b>Терн:</b> Выкладывается 4-я общая карта.</li>
-                        <li><b>Ривер:</b> Выкладывается 5-я, последняя общая карта.</li>
-                        <li><b>Шоудаун:</b> Игроки вскрывают карты, и побеждает сильнейшая комбинация.</li>
+                    <h3 style="color: #ffb400; margin-bottom: 10px; border-bottom: 1px solid rgba(255,165,0,0.3); padding-bottom: 5px;">🎮 Кнопки действий</h3>
+                    <ul style="padding-left: 20px; margin-bottom: 20px;">
+                        <li><b style="color: #f44336;">Сбросить (Fold):</b> Вы отказываетесь от дальнейшей борьбы в этом раунде. Ваша карманная ставка сгорает, но <b>оставшиеся фишки</b> конвертируются обратно в баланс.</li>
+                        <li><b style="color: #4CAF50;">Уравнять (Call):</b> Вы ставите столько же фишек, сколько поставил предыдущий игрок, чтобы остаться в игре.</li>
+                        <li><b style="color: #ffb400;">Поднять (Raise):</b> Вы увеличиваете текущую ставку. Введите желаемую сумму в поле рядом (система не даст поставить меньше минимально допустимой).</li>
                     </ul>
 
-                    <h3 style="color: #ffb400; margin-top: 15px; margin-bottom: 8px;">Действия игрока</h3>
-                    <ul style="padding-left: 20px; margin-bottom: 15px;">
-                        <li><b style="color: #f44336;">Сбросить (Fold):</b> Вы отказываетесь от игры в этом раунде и теряете ставку.</li>
-                        <li><b style="color: #4CAF50;">Уравнять (Call):</b> Вы ставите столько же денег, сколько поставил предыдущий игрок.</li>
-                        <li><b style="color: #ffb400;">Поднять (Raise):</b> Вы увеличиваете текущую ставку.</li>
-                    </ul>
+                    <h3 style="color: #ffb400; margin-bottom: 10px; border-bottom: 1px solid rgba(255,165,0,0.3); padding-bottom: 5px;">💰 Экономика фишек</h3>
+                    <p style="margin-bottom: 20px;">
+                        Ваша ставка конвертируется в фишки <b>🪙 по курсу 1 ₽ = 8 🪙</b>.<br>
+                        Если вы забираете банк, он переводится в рубли по курсу <b>8 🪙 = 1 ₽</b>.<br>
+                        Оставшиеся после игры фишки конвертируются по курсу <b>10 🪙 = 1 ₽</b> (защита от фарма).
+                    </p>
 
-                    <h3 style="color: #ffb400; margin-top: 15px; margin-bottom: 8px;">Иерархия комбинаций (от сильной к слабой)</h3>
-                    <ol style="padding-left: 20px;">
-                        <li><b>Роял-флеш</b> — 10, J, Q, K, A одной масти.</li>
-                        <li><b>Стрит-флеш</b> — 5 последовательных карт одной масти.</li>
-                        <li><b>Каре</b> — 4 карты одного достоинства.</li>
-                        <li><b>Фулл-хаус</b> — 3 карты одного достоинства + 2 карты другого.</li>
-                        <li><b>Флеш</b> — 5 карт одной масти (не по порядку).</li>
-                        <li><b>Стрит</b> — 5 последовательных карт разных мастей.</li>
-                        <li><b>Сет (Тройка)</b> — 3 карты одного достоинства.</li>
-                        <li><b>Две пары</b> — 2 пары карт.</li>
-                        <li><b>Пара</b> — 2 карты одного достоинства.</li>
-                        <li><b>Старшая карта</b> — если нет ни одной комбинации.</li>
-                    </ol>
+                    <h3 style="color: #ffb400; margin-bottom: 10px; border-bottom: 1px solid rgba(255,165,0,0.3); padding-bottom: 5px;">🏆 Иерархия комбинаций (от сильной к слабой)</h3>
+                    <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>1. Роял-флеш</b> — старшие карты одной масти</div>
+                            <div><span class="guide-card red">A♥</span><span class="guide-card red">K♥</span><span class="guide-card red">Q♥</span><span class="guide-card red">J♥</span><span class="guide-card red">10♥</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>2. Стрит-флеш</b> — 5 карт по порядку одной масти</div>
+                            <div><span class="guide-card black">9♠</span><span class="guide-card black">8♠</span><span class="guide-card black">7♠</span><span class="guide-card black">6♠</span><span class="guide-card black">5♠</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>3. Каре</b> — 4 карты одного достоинства</div>
+                            <div><span class="guide-card black">4♣</span><span class="guide-card black">4♠</span><span class="guide-card red">4♦</span><span class="guide-card red">4♥</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>4. Фулл-хаус</b> — Тройка + Пара</div>
+                            <div><span class="guide-card black">8♣</span><span class="guide-card black">8♠</span><span class="guide-card red">8♦</span><span class="guide-card red">K♥</span><span class="guide-card red">K♦</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>5. Флеш</b> — 5 карт одной масти (не по порядку)</div>
+                            <div><span class="guide-card red">A♦</span><span class="guide-card red">J♦</span><span class="guide-card red">8♦</span><span class="guide-card red">6♦</span><span class="guide-card red">2♦</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>6. Стрит</b> — 5 карт по порядку (разные масти)</div>
+                            <div><span class="guide-card black">10♣</span><span class="guide-card black">9♠</span><span class="guide-card red">8♦</span><span class="guide-card red">7♥</span><span class="guide-card black">6♣</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>7. Сет (Тройка)</b> — 3 карты одного достоинства</div>
+                            <div><span class="guide-card red">Q♥</span><span class="guide-card red">Q♦</span><span class="guide-card black">Q♣</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>8. Две пары</b></div>
+                            <div><span class="guide-card black">J♣</span><span class="guide-card black">J♠</span><span class="guide-card red">5♥</span><span class="guide-card red">5♦</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>9. Пара</b></div>
+                            <div><span class="guide-card black">10♣</span><span class="guide-card black">10♠</span></div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div><b>10. Старшая карта</b> — нет комбинаций</div>
+                            <div><span class="guide-card red">A♥</span></div>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-buttons" style="margin-top: 25px;">
-                    <button id="poker-help-close" class="btn-confirm">ПОНЯТНО</button>
+                    <button id="poker-help-close" class="btn-confirm" style="background: linear-gradient(45deg, #ff7e33, #ffb400); color: #000; font-weight: bold;">ПОНЯТНО</button>
                 </div>
             </div>
         </div>

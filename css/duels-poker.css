@@ -1,51 +1,84 @@
+/* Контейнер покера */
 .poker-arena {
     display: flex;
     flex-direction: column;
     align-items: center;
     width: 100%;
-    max-width: 900px;
-    margin: 0 auto;
+    max-width: 1100px;
+    margin: 20px auto;
+    position: relative;
+    background: transparent !important; /* Убираем оранжевый фон */
 }
 
-.poker-table {
-    background: radial-gradient(circle, #2e7d32 0%, #1b5e20 100%);
-    border: 10px solid #5d4037;
-    border-radius: 200px; /* Овальный стол */
-    width: 100%;
-    min-height: 400px;
-    padding: 30px;
-    position: relative;
-    box-shadow: inset 0 0 50px rgba(0,0,0,0.6), 0 20px 40px rgba(0,0,0,0.8);
+/* Кнопка правил (рядом с заголовком) */
+.poker-help-btn {
+    background: rgba(255, 165, 0, 0.15);
+    border: 2px solid #ffb400;
+    color: #ffb400;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    font-size: 18px;
+    font-weight: bold;
+    cursor: pointer;
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
+    transition: all 0.3s;
+    flex-shrink: 0;
+}
+.poker-help-btn:hover {
+    background: #ffb400;
+    color: #000;
+    box-shadow: 0 0 15px rgba(255, 180, 0, 0.5);
 }
 
+/* Стол (строго по центру) */
+.poker-table {
+    background: radial-gradient(circle, #2e7d32 0%, #1b5e20 100%);
+    border: 12px solid #ffb400;
+    border-radius: 250px;
+    width: 95%;
+    max-width: 1000px;
+    height: 500px; /* Было 420px */
+    position: relative;
+    box-shadow: inset 0 0 50px rgba(0,0,0,0.6), 0 20px 40px rgba(0,0,0,0.8);
+    margin: 0 auto 30px auto;
+}
+
+/* Банк стола */
 .poker-pot {
     position: absolute;
-    top: 50%;
+    top: 30%; /* Было 32% */
     left: 50%;
-    transform: translate(-50%, -50%);
-    background: rgba(0, 0, 0, 0.7);
-    padding: 10px 20px;
-    border-radius: 20px;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.85);
+    padding: 6px 20px;
+    border-radius: 12px;
     border: 2px solid #ffb400;
     text-align: center;
     z-index: 10;
+    white-space: nowrap;
 }
-
 .poker-pot-label { display: block; font-size: 10px; color: #aaa; letter-spacing: 1px; }
-.poker-pot-value { display: block; font-size: 24px; font-weight: 800; color: #ffb400; }
+.poker-pot-value { display: block; font-size: 18px; font-weight: 800; color: #ffb400; }
 
+/* Общие карты */
 .poker-community-cards {
     display: flex;
-    gap: 10px;
-    margin-top: -60px;
-    margin-bottom: 60px;
+    flex-wrap: wrap; /* Разрешаем перенос карт */
+    justify-content: center;
+    gap: 8px;
+    position: absolute;
+    top: 56%;
+    left: 50%;
+    transform: translate(-50%, -50%);
     z-index: 10;
+    width: max-content;
+    max-width: 90%; /* Ограничиваем ширину, чтобы они не улетали за стол */
 }
 
+/* Карты */
 .poker-card {
     width: 60px;
     height: 85px;
@@ -53,60 +86,87 @@
     border-radius: 6px;
     box-shadow: 0 4px 8px rgba(0,0,0,0.4);
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    font-size: 28px;
+    font-size: 24px;
     font-weight: bold;
-    position: relative;
     animation: dealCard 0.3s ease-out;
+    border: 1px solid #ccc;
 }
+.poker-card .card-rank { font-size: 22px; line-height: 1; }
+.poker-card .card-suit { font-size: 20px; line-height: 1; }
 .poker-card.red { color: #f44336; }
 .poker-card.black { color: #212121; }
-
+.poker-card.hidden-card {
+    background: repeating-linear-gradient(45deg, #1a1a1a, #1a1a1a 10px, #333 10px, #333 20px);
+    border-color: #ffb400;
+}
 @keyframes dealCard {
-    from { transform: translateY(-50px) scale(0.5); opacity: 0; }
+    from { transform: translateY(-20px) scale(0.8); opacity: 0; }
     to { transform: translateY(0) scale(1); opacity: 1; }
 }
 
+/* Контейнер игроков */
 .poker-players {
     position: absolute;
     inset: 0;
     pointer-events: none;
 }
 
+/* Карточка игрока */
 .poker-player {
-    position: absolute;
-    width: 140px;
-    background: rgba(0,0,0,0.85);
+    position: absolute; /* Позиции задаются в JS */
+    width: 130px;
+    background: rgba(20, 20, 20, 0.95);
     border: 2px solid #444;
     border-radius: 12px;
     padding: 10px;
     text-align: center;
     transition: all 0.3s;
     pointer-events: auto;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+}
+.poker-player.active-turn { 
+    box-shadow: 0 0 20px #ffb400; 
+    border-color: #ffb400;
+    z-index: 10;
+    scale: 1.05; /* Изменено: вместо transform: scale() */
+}
+.poker-player.folded { opacity: 0.4; filter: grayscale(1); }
+.poker-player-name { font-weight: bold; color: #fff; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poker-player-chips { color: #ffb400; font-size: 12px; font-weight: bold; margin: 2px 0 4px; }
+.poker-player-combo { font-size: 11px; color: #4CAF50; font-weight: bold; height: 14px; }
+.poker-player-cards { display: flex; justify-content: center; gap: 4px; height: 50px; margin-top: 4px; }
+.poker-player-cards .poker-card { width: 34px; height: 46px; }
+.poker-player-cards .poker-card .card-rank { font-size: 14px; }
+.poker-player-cards .poker-card .card-suit { font-size: 12px; }
+
+/* Подсказка (строго по центру) */
+.poker-hint {
+    background: rgba(0, 0, 0, 0.6);
+    padding: 8px 20px;
+    border-radius: 20px;
+    color: #aaa;
+    font-size: 14px;
+    margin: 0 auto 15px auto; /* Центрирование */
+    border: 1px solid rgba(255, 165, 0, 0.3);
+    text-align: center;
+    width: fit-content;
+    display: flex;
+    justify-content: center;
+    align-items: center;
 }
 
-/* Позиции игроков */
-.poker-player.pos-0 { bottom: -20px; left: 50%; transform: translateX(-50%); border-color: #4CAF50; }
-.poker-player.pos-1 { top: 20px; left: -20px; border-color: #2196F3; }
-.poker-player.pos-2 { top: 20px; right: -20px; border-color: #f44336; }
-.poker-player.pos-3 { bottom: 20px; right: -20px; border-color: #9C27B0; }
-
-.poker-player.active-turn { box-shadow: 0 0 20px #ffb400; border-color: #ffb400; }
-.poker-player.folded { opacity: 0.4; filter: grayscale(1); }
-
-.poker-player-name { font-weight: bold; color: #fff; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.poker-player-chips { color: #ffb400; font-size: 13px; font-weight: bold; }
-.poker-player-cards { display: flex; justify-content: center; gap: 4px; margin-top: 5px; height: 50px; }
-
-.poker-player-cards .poker-card { width: 36px; height: 50px; font-size: 18px; }
-
+/* Кнопки действий (строго по центру) */
 .poker-actions {
     display: flex;
-    gap: 15px;
-    margin-top: 30px;
+    gap: 10px;
     width: 100%;
-    max-width: 500px;
+    max-width: 700px;
+    justify-content: center;
+    align-items: center;
+    margin: 0 auto;
 }
 
 .poker-btn {
@@ -116,13 +176,109 @@
     border-radius: 10px;
     font-family: 'Noto Sans', sans-serif;
     font-weight: 800;
-    font-size: 16px;
+    font-size: 15px;
     cursor: pointer;
     transition: all 0.2s;
     text-transform: uppercase;
 }
-.poker-fold { background: #f44336; color: #fff; }
-.poker-call { background: #4CAF50; color: #fff; }
-.poker-raise { background: linear-gradient(45deg, #ff7e33, #ffb400); color: #000; }
-.poker-btn:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0,0,0,0.4); }
-.poker-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.poker-fold { background: rgba(244, 67, 54, 0.15); color: #f44336; border: 1px solid #f44336; }
+.poker-fold:hover { background: #f44336; color: #fff; }
+.poker-call { background: rgba(255, 165, 0, 0.15); color: #ffb400; border: 1px solid #ffb400; }
+.poker-call:hover { background: #ffb400; color: #000; }
+
+/* Группа кнопки "Поднять" */
+.poker-raise-group { 
+    display: flex; 
+    flex-direction: column; 
+    flex: 1; 
+    gap: 4px; 
+}
+.poker-min-raise-label {
+    font-size: 12px;
+    color: #ffb400;
+    font-weight: bold;
+    text-align: left;
+    padding-left: 2px;
+}
+.poker-raise-input-row {
+    display: flex;
+    gap: 5px;
+    width: 100%;
+    height: 100%;
+}
+.poker-raise-input-row input {
+    width: 100px;
+    background: rgba(0,0,0,0.5);
+    border: 2px solid rgba(255,165,0,0.3);
+    border-radius: 8px;
+    color: #fff;
+    padding: 0 10px;
+    font-weight: bold;
+    text-align: center;
+    outline: none;
+}
+.poker-raise-input-row input:focus { border-color: #ffb400; }
+.poker-raise-group input {
+    width: 80px;
+    background: rgba(0,0,0,0.5);
+    border: 2px solid rgba(255,165,0,0.3);
+    border-radius: 8px;
+    color: #fff;
+    padding: 0 10px;
+    font-weight: bold;
+    text-align: center;
+    outline: none;
+}
+.poker-raise-group input:focus { border-color: #ffb400; }
+
+.poker-raise { background: linear-gradient(45deg, #ff7e33, #ffb400); color: #000; box-shadow: 0 0 15px rgba(255, 140, 0, 0.4); }
+.poker-raise:hover { transform: translateY(-2px); box-shadow: 0 5px 20px rgba(255, 140, 0, 0.6); }
+
+/* Стили для карт в гайде */
+.guide-card {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 40px;
+    background: #fff;
+    border-radius: 4px;
+    color: #000;
+    font-weight: 900;
+    font-size: 14px;
+    margin: 0 2px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.5);
+    vertical-align: middle;
+}
+.guide-card.red { color: #f44336; }
+.guide-card.black { color: #212121; }
+.guide-card.hidden { 
+    background: repeating-linear-gradient(45deg, #333, #333 4px, #111 4px, #111 8px);
+    color: transparent;
+}
+
+/* Адаптив для мобильных */
+@media (max-width: 768px) {
+    .poker-table { 
+        height: 420px; /* Увеличили с 350px */
+        border-width: 8px; 
+        border-radius: 150px; 
+    }
+    .poker-card { width: 40px; height: 55px; }
+    .poker-player { width: 90px; padding: 6px; }
+    .poker-player-name { font-size: 11px; }
+    .poker-player-chips { font-size: 10px; }
+    .poker-player-cards .poker-card { width: 24px; height: 34px; }
+    /* Заставляем карты переноситься на новую строку */
+    .poker-community-cards {
+        width: 150px; /* Ширина, при которой 3 карты влезают, а 4-я и 5-я переносятся вниз */
+        max-width: 100%;
+        gap: 4px;
+    }
+    
+    .poker-actions { flex-direction: column; max-width: 90%; }
+    .poker-raise-group { flex-direction: row; width: 100%; }
+    .poker-raise-group input { width: 50%; }
+    .poker-raise { width: 50%; }
+}
