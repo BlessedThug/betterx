@@ -12,6 +12,7 @@
 
             selectedCreateItem: null,
             selectedCreateGame: 'dice',
+            selectedCreatePlayers: 2, // Новое: количество игроков (для покера)
             selectedJoinItem: null,
             joiningLobby: null,
 
@@ -47,7 +48,8 @@
         dice:      { icon: '🎲', name: 'Кости' },
         race:      { icon: '🏁', name: 'Гонки' },
         blackjack: { icon: '🃏', name: 'Блэкджек' },
-        cardbattle:{ icon: '⚔️', name: 'Карточные бои' }
+        cardbattle:{ icon: '⚔️', name: 'Карточные бои' },
+        poker:     { icon: '♠️', name: 'Покер' } // Новая игра
     };
 
     function gameIcon(id) { return (GAME_TYPES[id] && GAME_TYPES[id].icon) || '🎮'; }
@@ -68,6 +70,7 @@
         dom.createModal      = $('create-modal');
         dom.createBetInput   = $('create-bet-input');
         dom.createInvList    = $('create-inventory-list');
+        dom.createPlayersPick= $('create-players-pick'); // Новое
         dom.confirmCreateBtn = $('confirm-create-btn');
         dom.cancelCreateBtn  = $('cancel-create-btn');
 
@@ -144,6 +147,19 @@
         dom.cbPlayerActions  = $('cb-player-actions');
         dom.cbDrawBtn        = $('cb-draw-btn');
         dom.cbPassBtn        = $('cb-pass-btn');
+
+        // Новые элементы для покера
+        dom.pokerArenaEl     = $('poker-arena');
+        dom.pokerPotValue    = $('poker-pot-value');
+        dom.pokerPlayersContainer = $('poker-players-container');
+        dom.pokerCommunityCards = $('poker-community-cards');
+        dom.pokerActions     = $('poker-actions');
+        dom.pokerFoldBtn     = $('poker-fold-btn');
+        dom.pokerCallBtn     = $('poker-call-btn');
+        dom.pokerRaiseBtn    = $('poker-raise-btn');
+        dom.pokerHelpBtn     = $('poker-help-btn');
+        dom.pokerHelpModal   = $('poker-help-modal');
+        dom.pokerHelpClose   = $('poker-help-close');
     }
 
     // ============ УТИЛИТЫ ============
@@ -271,10 +287,19 @@
     function makeLobby() {
         const r = Math.random();
         let game;
-        if (r < 0.3) game = 'dice';
-        else if (r < 0.55) game = 'race';
-        else if (r < 0.8) game = 'blackjack';
-        else game = 'cardbattle';
+        if (r < 0.25) game = 'dice';
+        else if (r < 0.45) game = 'race';
+        else if (r < 0.65) game = 'blackjack';
+        else if (r < 0.85) game = 'cardbattle';
+        else game = 'poker';
+
+        let players = 2;
+        if (game === 'poker') {
+            const pr = Math.random();
+            if (pr < 0.5) players = 2;
+            else if (pr < 0.8) players = 3;
+            else players = 4;
+        }
 
         let bet = D.utils.randomBetAmount();
         let item = null;
@@ -284,7 +309,7 @@
             if (botItem) { item = botItem; bet = botItem.price; }
         }
 
-        return { id: D.state.lobbyIdCounter++, name: D.utils.randomNickname(), bet, item, game };
+        return { id: D.state.lobbyIdCounter++, name: D.utils.randomNickname(), bet, item, game, players };
     }
 
     D.lobby.renderLobbies = function () {
@@ -314,6 +339,11 @@
                 itemBadge = `<div class="lobby-item-badge"><img src="${lobby.item.image}" onerror="this.src='../img/logo.png'">${lobby.item.name}</div>`;
             }
 
+            let playersBadge = '';
+            if (lobby.game === 'poker') {
+                playersBadge = `<div class="lobby-item-badge" style="background: rgba(0,188,212,0.2); color: #00BCD4; border: 1px solid #00BCD4;"><i class="fas fa-users"></i> ${lobby.players} игрока</div>`;
+            }
+
             card.innerHTML = `
                 <div class="lobby-card-header">
                     <div class="lobby-avatar">${initial}</div>
@@ -323,6 +353,7 @@
                     <span class="lobby-game-icon">${icon}</span>
                     <span class="lobby-game-name">${gname}</span>
                 </div>
+                ${playersBadge}
                 <div class="lobby-card-body">
                     <div>
                         <div class="lobby-bet-label">СТАВКА</div>
@@ -428,7 +459,6 @@
         container.querySelectorAll('.inv-item').forEach(row => {
             const isSelected = item && String(row.dataset.id) === String(item.id);
             row.classList.toggle('selected', !!isSelected);
-            // Обновляем галочку/стрелку
             const checkEl = row.querySelector('.inv-item-check');
             if (checkEl) checkEl.textContent = isSelected ? '✓' : '→';
         });
@@ -439,6 +469,8 @@
         const S = D.state;
         S.selectedCreateItem = null;
         S.selectedCreateGame = 'dice';
+        S.selectedCreatePlayers = 2;
+
         D.dom.createBetInput.value = '';
         D.dom.createBetInput.disabled = false;
         D.dom.createBetInput.style.opacity = '1';
@@ -446,6 +478,13 @@
         document.querySelectorAll('#create-game-pick .modal-game-pick-item').forEach(el => {
             el.classList.toggle('active', el.dataset.game === 'dice');
         });
+
+        if (D.dom.createPlayersPick) {
+            D.dom.createPlayersPick.style.display = 'none';
+            document.querySelectorAll('#create-players-pick .modal-players-item').forEach(el => {
+                el.classList.toggle('active', el.dataset.players === '2');
+            });
+        }
 
         renderInventoryList(D.dom.createInvList, (item) => {
             if (S.selectedCreateItem && S.selectedCreateItem.id === item.id) {
@@ -553,44 +592,60 @@
     };
 
     D.modals.startWaitingForOpponent = function (playerBet) {
+        const isPoker = playerBet.game === 'poker';
+        const totalPlayersNeeded = isPoker ? (playerBet.players || 2) : 2;
+        const foundPlayers = [];
+        
         D.dom.waitingGameEl.textContent = `${gameIcon(playerBet.game)} ${gameName(playerBet.game)}`;
-        D.dom.waitingBetEl.textContent = playerBet.value.toLocaleString('ru-RU') + ' ₽' +
-            (playerBet.item ? ` · 🎒 ${playerBet.item.name}` : '');
+        D.dom.waitingBetEl.innerHTML = `${playerBet.value.toLocaleString('ru-RU')} ₽<br><span style="font-size:12px;color:#aaa">Найдено игроков: <b id="waiting-found-count">1</b> / ${totalPlayersNeeded}</span>`;
         D.dom.waitingModal.style.display = 'flex';
-
         window._waitingRefund = playerBet;
 
-        const delay = D.utils.randomInt(3000, 7000);
-        window._waitingTimeout = setTimeout(() => {
-            D.dom.waitingModal.style.display = 'none';
-            window._waitingTimeout = null;
-            window._waitingRefund = null;
+        function findNextPlayer() {
+            if (foundPlayers.length + 1 >= totalPlayersNeeded) {
+                D.dom.waitingModal.style.display = 'none';
+                window._waitingTimeout = null;
+                window._waitingRefund = null;
 
-            let oppBet = playerBet.value;
-            let oppItem = null;
-            const r = Math.random();
+                const bots = foundPlayers.map(() => {
+                    let oppBet = playerBet.value;
+                    let oppItem = null;
+                    if (Math.random() < D.consts.BOT_ITEM_CHANCE) {
+                        const botItem = D.utils.pickBotItemNearBet(playerBet.value);
+                        if (botItem) { oppItem = botItem; oppBet = botItem.price; }
+                    }
+                    return {
+                        name: D.utils.randomNickname(),
+                        bet: oppBet,
+                        item: oppItem
+                    };
+                });
 
-            if (r < 0.15) oppBet = Math.floor(playerBet.value * D.consts.BET_RATIO_MAX);
-            else if (r < 0.30) oppBet = Math.ceil(playerBet.value / D.consts.BET_RATIO_MAX);
-            oppBet = Math.max(10, oppBet);
-
-            if (Math.random() < D.consts.BOT_ITEM_CHANCE) {
-                const botItem = D.utils.pickBotItemNearBet(playerBet.value);
-                if (botItem) { oppItem = botItem; oppBet = botItem.price; }
+                D.flow.startDuel({
+                    game: playerBet.game,
+                    playerBet,
+                    opponents: isPoker ? bots : null,
+                    opponentName: isPoker ? null : bots[0].name,
+                    opponentBet: isPoker ? null : bots[0].bet,
+                    opponentItem: isPoker ? null : bots[0].item,
+                    players: totalPlayersNeeded
+                });
+                return;
             }
 
-            if (!D.bet.isBetWithinTolerance(playerBet.value, oppBet) && !oppItem) {
-                oppBet = Math.round(playerBet.value);
-            }
+            const nextDelay = D.utils.randomInt(1500, 4000);
+            window._waitingTimeout = setTimeout(() => {
+                const newBot = { id: Date.now(), name: D.utils.randomNickname() };
+                foundPlayers.push(newBot);
+                
+                const countEl = document.getElementById('waiting-found-count');
+                if (countEl) countEl.textContent = foundPlayers.length + 1;
+                
+                findNextPlayer();
+            }, nextDelay);
+        }
 
-            D.flow.startDuel({
-                game: playerBet.game,
-                playerBet,
-                opponentName: D.utils.randomNickname(),
-                opponentBet: oppBet,
-                opponentItem: oppItem
-            });
-        }, delay);
+        findNextPlayer();
     };
 
     // ============ FLOW: старт / расчёт / выход ============
@@ -605,6 +660,8 @@
             game: config.game || 'dice',
             playerBetValue: config.playerBet.value,
             playerItem: config.playerBet.item || null,
+            players: config.players || 2,
+            opponents: config.opponents || null,
             opponentName: config.opponentName,
             opponentBetValue: config.opponentBet,
             opponentItem: config.opponentItem || null,
@@ -626,17 +683,37 @@
         D.dom.raceArenaEl.style.display = 'none';
         D.dom.bjArenaEl.style.display = 'none';
         D.dom.cbArenaEl.style.display = 'none';
+        if (D.dom.pokerArenaEl) D.dom.pokerArenaEl.style.display = 'none';
 
-        D.dom.bankValueEl.textContent =
-            (D.state.currentGame.playerBetValue + D.state.currentGame.opponentBetValue).toLocaleString('ru-RU') + ' ₽';
+        // Для покера считаем общий банк
+        if (gameType === 'poker' && config.opponents) {
+            const totalOppBet = config.opponents.reduce((sum, opp) => sum + opp.bet, 0);
+            D.dom.bankValueEl.textContent =
+                (D.state.currentGame.playerBetValue + totalOppBet).toLocaleString('ru-RU') + ' ₽';
+        } else {
+            D.dom.bankValueEl.textContent =
+                (D.state.currentGame.playerBetValue + (D.state.currentGame.opponentBetValue || 0)).toLocaleString('ru-RU') + ' ₽';
+        }
+
         D.dom.duelMessage.textContent = '';
         D.dom.duelMessage.className = 'duel-message';
         D.dom.rollBtn.style.display = '';
         D.dom.rollBtn.classList.remove('bot-turn');
 
-        gameMod.prepare(config);
+        if (gameMod) gameMod.prepare(config);
 
-        if (gameMod.usesBotStart) {
+        if (gameType === 'poker') {
+            if (D.dom.pokerArenaEl) D.dom.pokerArenaEl.style.display = 'block';
+            if (D.dom.pokerHelpBtn) D.dom.pokerHelpBtn.style.display = 'inline-block'; // Показываем
+            D.dom.rollBtn.style.display = 'none';
+            D.dom.duelStatus.textContent = 'Раздача карт...';
+            if (gameMod && gameMod.start) gameMod.start();
+            return;
+        } else {
+            if (D.dom.pokerHelpBtn) D.dom.pokerHelpBtn.style.display = 'none'; // Скрываем
+        }
+
+        if (gameMod && gameMod.usesBotStart) {
             const playerStarts = Math.random() < 0.5;
             D.state.currentGame.playerStarts = playerStarts;
 
@@ -664,7 +741,7 @@
                     gameMod.start();
                 }, 1500);
             }
-        } else {
+        } else if (gameMod) {
             D.dom.duelStatus.textContent = gameMod.readyText || 'Готовы?';
             D.dom.duelStatus.style.color = '#4CAF50';
             D.dom.rollBtn.textContent = gameMod.startButtonText;
@@ -684,6 +761,7 @@
         const label = gameType === 'race' ? '🏁'
                     : gameType === 'blackjack' ? '🃏'
                     : gameType === 'cardbattle' ? '⚔️'
+                    : gameType === 'poker' ? '♠️'
                     : '🎲';
 
         if (playerWins) {
@@ -694,7 +772,14 @@
             }
 
             let prizeText = '';
-            if (opponentItem) {
+            if (gameType === 'poker' && cg.opponents) {
+                // В покере банк общий
+                const totalOppBet = cg.opponents.reduce((sum, opp) => sum + opp.bet, 0);
+                const rake = totalOppBet * D.consts.RAKE;
+                const netWin = totalOppBet - rake;
+                window.globalBalance += netWin;
+                prizeText = `${D.utils.formatMoney(netWin)} ₽ (комиссия ${D.utils.formatMoney(rake)} ₽)`;
+            } else if (opponentItem) {
                 D.utils.returnItemToInventory(opponentItem);
                 prizeText = `предмет: ${opponentItem.name} (${D.utils.formatMoney(opponentItem.price)} ₽)`;
             } else {
@@ -765,6 +850,8 @@
         D.dom.rollBtn.onclick = D.flow.onRollClick;
         D.dom.bjActionsEl.style.display = 'none';
         D.dom.cbPlayerActions.style.display = 'none';
+        if (D.dom.pokerHelpBtn) D.dom.pokerHelpBtn.style.display = 'none';
+        if (D.dom.pokerHelpModal) D.dom.pokerHelpModal.style.display = 'none';
         D.dom.duelMessage.textContent = '';
         D.dom.duelMessage.className = 'duel-message';
         D.dom.duelStatus.textContent = '';
@@ -793,8 +880,22 @@
                 document.querySelectorAll('#create-game-pick .modal-game-pick-item').forEach(x => x.classList.remove('active'));
                 el.classList.add('active');
                 D.state.selectedCreateGame = el.dataset.game;
+                
+                if (D.dom.createPlayersPick) {
+                    D.dom.createPlayersPick.style.display = el.dataset.game === 'poker' ? 'flex' : 'none';
+                }
             });
         });
+
+        if (D.dom.createPlayersPick) {
+            document.querySelectorAll('#create-players-pick .modal-players-item').forEach(el => {
+                el.addEventListener('click', () => {
+                    document.querySelectorAll('#create-players-pick .modal-players-item').forEach(x => x.classList.remove('active'));
+                    el.classList.add('active');
+                    D.state.selectedCreatePlayers = parseInt(el.dataset.players);
+                });
+            });
+        }
 
         D.dom.confirmCreateBtn.addEventListener('click', () => {
             let betValue;
@@ -806,13 +907,23 @@
                 const inv = window.InventoryManager ? window.InventoryManager.getInventory() : [];
                 if (!inv.some(i => i.id === D.state.selectedCreateItem.id)) return;
                 window.InventoryManager.removeItem(D.state.selectedCreateItem.id);
-                D.modals.startWaitingForOpponent({ value: betValue, item: D.state.selectedCreateItem, game: D.state.selectedCreateGame });
+                D.modals.startWaitingForOpponent({ 
+                    value: betValue, 
+                    item: D.state.selectedCreateItem, 
+                    game: D.state.selectedCreateGame,
+                    players: D.state.selectedCreatePlayers
+                });
             } else {
                 if (betValue > (window.globalBalance || 0)) { alert('Недостаточно средств!'); return; }
                 window.globalBalance -= betValue;
                 D.utils.saveBalance();
                 D.utils.updateBalanceDisplay();
-                D.modals.startWaitingForOpponent({ value: betValue, item: null, game: D.state.selectedCreateGame });
+                D.modals.startWaitingForOpponent({ 
+                    value: betValue, 
+                    item: null, 
+                    game: D.state.selectedCreateGame,
+                    players: D.state.selectedCreatePlayers
+                });
             }
             D.modals.closeCreateModal();
         });
@@ -874,18 +985,36 @@
             const opponentBet = S.joiningLobby.bet;
             const opponentItem = S.joiningLobby.item;
             const gameId = S.joiningLobby.game;
+            const tableSize = S.joiningLobby.players || 2;
 
             S.lobbies = S.lobbies.filter(l => l.id !== S.joiningLobby.id);
             D.lobby.renderLobbies();
             D.modals.closeJoinModal();
 
-            D.flow.startDuel({
-                game: gameId,
-                playerBet: { value: playerBetValue, item: playerItem },
-                opponentName,
-                opponentBet,
-                opponentItem
-            });
+            if (gameId === 'poker') {
+                const bots = [];
+                for (let i = 0; i < tableSize - 2; i++) {
+                    bots.push({
+                        name: D.utils.randomNickname(),
+                        bet: opponentBet,
+                        item: null
+                    });
+                }
+                D.flow.startDuel({
+                    game: gameId,
+                    playerBet: { value: playerBetValue, item: playerItem },
+                    opponents: [{ name: opponentName, bet: opponentBet, item: opponentItem }, ...bots],
+                    players: tableSize
+                });
+            } else {
+                D.flow.startDuel({
+                    game: gameId,
+                    playerBet: { value: playerBetValue, item: playerItem },
+                    opponentName,
+                    opponentBet,
+                    opponentItem
+                });
+            }
         });
 
         D.dom.leaveBtn.addEventListener('click', () => {
@@ -898,7 +1027,9 @@
 
         D.dom.rollBtn.onclick = D.flow.onRollClick;
 
-        // Делегируем кнопки блэкджека и карточного боя играм
+        // ==========================================
+        // ОБРАБОТЧИКИ ДЛЯ ДРУГИХ ИГР
+        // ==========================================
         D.dom.bjHitBtn.addEventListener('click', () => {
             const mod = D.games.blackjack;
             if (!D.state.currentGame || D.state.currentGame.game !== 'blackjack') return;
@@ -919,6 +1050,50 @@
             if (!D.state.currentGame || D.state.currentGame.game !== 'cardbattle') return;
             if (mod && mod.onPass) mod.onPass();
         });
+
+        // ==========================================
+        // НОВЫЕ ОБРАБОТЧИКИ ДЛЯ ПОКЕРА
+        // ==========================================
+        
+        // Кнопки действий (Сбросить, Уравнять, Поднять)
+        if (D.dom.pokerFoldBtn) {
+            D.dom.pokerFoldBtn.addEventListener('click', () => {
+                const mod = D.games.poker;
+                if (D.state.currentGame && D.state.currentGame.game === 'poker' && mod && mod.playerAction) {
+                    mod.playerAction('fold');
+                }
+            });
+        }
+        if (D.dom.pokerCallBtn) {
+            D.dom.pokerCallBtn.addEventListener('click', () => {
+                const mod = D.games.poker;
+                if (D.state.currentGame && D.state.currentGame.game === 'poker' && mod && mod.playerAction) {
+                    mod.playerAction('call');
+                }
+            });
+        }
+        if (D.dom.pokerRaiseBtn) {
+            D.dom.pokerRaiseBtn.addEventListener('click', () => {
+                const mod = D.games.poker;
+                if (D.state.currentGame && D.state.currentGame.game === 'poker' && mod && mod.playerAction) {
+                    mod.playerAction('raise');
+                }
+            });
+        }
+
+        // Кнопка "Правила" и её модальное окно
+        if (D.dom.pokerHelpBtn) {
+            D.dom.pokerHelpBtn.addEventListener('click', () => {
+                if (D.state.currentGame && D.state.currentGame.game === 'poker') {
+                    D.dom.pokerHelpModal.style.display = 'flex';
+                }
+            });
+        }
+        if (D.dom.pokerHelpClose) {
+            D.dom.pokerHelpClose.addEventListener('click', () => {
+                D.dom.pokerHelpModal.style.display = 'none';
+            });
+        }
 
         D.dom.cancelWaitingBtn.addEventListener('click', () => {
             if (window._waitingTimeout) {
@@ -951,7 +1126,7 @@
             const origAdd = window.InventoryManager.addItem;
             window.InventoryManager.addItem = function (...args) {
                 const r = origAdd.apply(this, args);
-                if (D.dom.createModal.style.display === 'flex') {
+                if (D.dom.createModal && D.dom.createModal.style.display === 'flex') {
                     renderInventoryList(D.dom.createInvList, () => {});
                 }
                 return r;
@@ -960,8 +1135,8 @@
 
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
-                if (D.dom.createModal.style.display === 'flex') D.modals.closeCreateModal();
-                if (D.dom.joinModal.style.display === 'flex') D.modals.closeJoinModal();
+                if (D.dom.createModal && D.dom.createModal.style.display === 'flex') D.modals.closeCreateModal();
+                if (D.dom.joinModal && D.dom.joinModal.style.display === 'flex') D.modals.closeJoinModal();
             }
         });
 
