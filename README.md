@@ -14,7 +14,7 @@ BETTER-X — это полностью виртуальная симуляция
 
 Author: BlessedThug
 
-Версия: 0.5.1
+Версия: 0.5.2
 
 Доступные игры: Crash, Cases, Wheel, Slots, Roulette, Memory, Duels, Steps
 

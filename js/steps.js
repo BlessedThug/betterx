@@ -186,32 +186,50 @@
             let r = Math.random();
             let type;
 
+            // УВЕЛИЧЕН ШАНС НА МИНУСЫ И КРАШ
             if (p < 0.3) {
-                if (r < 0.45) type = 'add'; else if (r < 0.85) type = 'sub'; else if (r < 0.92) type = 'mult'; else if (r < 0.95) type = 'lose'; else type = 'bonus';
+                // Начало: 30% плюс, 50% минус, 10% краш
+                if (r < 0.30) type = 'add';
+                else if (r < 0.80) type = 'sub'; 
+                else if (r < 0.85) type = 'mult';
+                else if (r < 0.95) type = 'lose'; 
+                else type = 'bonus';
             } else if (p < 0.7) {
-                if (r < 0.35) type = 'add'; else if (r < 0.60) type = 'sub'; else if (r < 0.80) type = 'mult'; else if (r < 0.95) type = 'lose'; else type = 'bonus';
+                // Середина: 25% плюс, 40% минус, 20% краш
+                if (r < 0.25) type = 'add';
+                else if (r < 0.65) type = 'sub';
+                else if (r < 0.75) type = 'mult';
+                else if (r < 0.95) type = 'lose';
+                else type = 'bonus';
             } else {
-                if (r < 0.25) type = 'add'; else if (r < 0.40) type = 'sub'; else if (r < 0.70) type = 'mult'; else if (r < 0.95) type = 'lose'; else type = 'bonus';
+                // Конец: 15% плюс, 25% минус, 40% краш
+                if (r < 0.15) type = 'add';
+                else if (r < 0.40) type = 'sub';
+                else if (r < 0.55) type = 'mult';
+                else if (r < 0.95) type = 'lose';
+                else type = 'bonus';
             }
 
             let val = 0, text = '';
             if (type === 'add') {
                 let r2 = Math.random(), percent;
-                if (p < 0.3) { if (r2 < 0.7) percent = Math.floor(Math.random() * 8) + 5; else if (r2 < 0.95) percent = Math.floor(Math.random() * 8) + 13; else percent = Math.floor(Math.random() * 15) + 21; } 
-                else if (p < 0.7) { if (r2 < 0.4) percent = Math.floor(Math.random() * 11) + 5; else if (r2 < 0.8) percent = Math.floor(Math.random() * 15) + 16; else percent = Math.floor(Math.random() * 20) + 31; } 
-                else { if (r2 < 0.2) percent = Math.floor(Math.random() * 11) + 10; else if (r2 < 0.6) percent = Math.floor(Math.random() * 20) + 21; else percent = Math.floor(Math.random() * 40) + 41; }
+                // Немного уменьшили максимальные прибавки
+                if (p < 0.3) { if (r2 < 0.8) percent = Math.floor(Math.random() * 5) + 5; else percent = Math.floor(Math.random() * 10) + 11; } 
+                else if (p < 0.7) { if (r2 < 0.6) percent = Math.floor(Math.random() * 10) + 5; else percent = Math.floor(Math.random() * 15) + 16; } 
+                else { if (r2 < 0.4) percent = Math.floor(Math.random() * 15) + 10; else percent = Math.floor(Math.random() * 25) + 26; }
                 val = percent / 100; text = `+${percent}%`;
             } else if (type === 'sub') {
                 let r2 = Math.random(), percent;
-                if (p < 0.3) { if (r2 < 0.7) percent = Math.floor(Math.random() * 8) + 5; else if (r2 < 0.95) percent = Math.floor(Math.random() * 8) + 13; else percent = Math.floor(Math.random() * 15) + 21; } 
-                else if (p < 0.7) { if (r2 < 0.4) percent = Math.floor(Math.random() * 11) + 5; else if (r2 < 0.8) percent = Math.floor(Math.random() * 15) + 16; else percent = Math.floor(Math.random() * 20) + 31; } 
-                else { if (r2 < 0.2) percent = Math.floor(Math.random() * 11) + 10; else if (r2 < 0.6) percent = Math.floor(Math.random() * 20) + 21; else percent = Math.floor(Math.random() * 40) + 41; }
+                // Немного увеличили штрафы
+                if (p < 0.3) { if (r2 < 0.7) percent = Math.floor(Math.random() * 8) + 8; else percent = Math.floor(Math.random() * 15) + 16; } 
+                else if (p < 0.7) { if (r2 < 0.5) percent = Math.floor(Math.random() * 10) + 10; else percent = Math.floor(Math.random() * 20) + 21; } 
+                else { if (r2 < 0.3) percent = Math.floor(Math.random() * 15) + 15; else percent = Math.floor(Math.random() * 30) + 31; }
                 val = percent / 100; text = `-${percent}%`;
             } else if (type === 'mult') {
                 let r2 = Math.random(), mult;
-                if (p < 0.3) { if (r2 < 0.8) mult = (Math.random() * 0.4 + 1.2).toFixed(1); else mult = (Math.random() * 0.4 + 1.6).toFixed(1); } 
-                else if (p < 0.7) { if (r2 < 0.6) mult = (Math.random() * 0.6 + 1.3).toFixed(1); else mult = (Math.random() * 0.8 + 1.9).toFixed(1); } 
-                else { if (r2 < 0.4) mult = (Math.random() * 1.0 + 1.5).toFixed(1); else mult = (Math.random() * 2.0 + 2.5).toFixed(1); }
+                if (p < 0.3) { mult = (Math.random() * 0.3 + 1.2).toFixed(1); } 
+                else if (p < 0.7) { if (r2 < 0.7) mult = (Math.random() * 0.5 + 1.3).toFixed(1); else mult = (Math.random() * 0.5 + 1.8).toFixed(1); } 
+                else { if (r2 < 0.5) mult = (Math.random() * 0.8 + 1.5).toFixed(1); else mult = (Math.random() * 1.5 + 2.3).toFixed(1); }
                 val = parseFloat(mult); text = `x${mult}`;
             } else if (type === 'lose') { text = '💀'; } 
             else if (type === 'bonus') { text = '🎁'; }

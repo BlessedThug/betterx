@@ -15,18 +15,26 @@
 </head>
 
 <body>
-    <header>
+    <header id="main-header">
         <ul>
             <li id="web-name">
-                <a href="../index.html"><img src="../img/logo.png" alt="logo" id="web-logo">BETTER-X</a>
+                <a href="../index.html">
+                    <img src="../img/logo.png" alt="logo" id="web-logo">
+                    <span class="logo-text">BETTER-X</span>
+                </a>
             </li>
             <!-- Центральная навигация: Каталог и Инвентарь -->
             <li class="nav-center">
                 <a href="#" id="catalog"><img src="../img/catalog.png" alt="catalog">Каталог</a>
                 <a href="inventory.html" id="inventory"><img src="../img/inventory.png" alt="inventory">Инвентарь</a>
             </li>
-            <li id="balance">Баланс: <span id="bal-header">0.00</span> ₽</li>
-            <li id="refill"><a href="#" id="depBtn">Пополнение</a></li>
+            <li id="balance">Баланс: <p id="bal-header">0</p>₽</li>
+            <li id="refill">
+                <a href="#" id="depBtn">
+                    <span class="dep-text">Пополнение</span>
+                    <span class="dep-icon">+</span>
+                </a>
+            </li>
         </ul>
     </header>
 
@@ -124,6 +132,7 @@
     <script src="../js/cases/case-games.js"></script>
     <script src="../js/inventory.js"></script>
     <script src="../js/cases/multiplayer-cases.js"></script>
+    <script src="../js/header-hider.js"></script>
 </body>
 
 </html>

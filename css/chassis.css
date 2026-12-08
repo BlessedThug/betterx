@@ -23,6 +23,11 @@ header {
     z-index: 100;
     display: flex;
     align-items: center;
+    transition: transform 0.3s ease-in-out; /* Плавное скрытие */
+}
+
+header.header-hidden {
+    transform: translateY(-100%);
 }
 
 header ul {
@@ -99,6 +104,15 @@ header #refill {
     align-items: center;
     height: 100%;
     white-space: nowrap;
+    gap: 8px; /* Добавим отступ, если оба элемента вдруг будут видны */
+}
+
+.dep-icon {
+    display: none;
+}
+
+.dep-text {
+    display: inline;
 }
 
 #refill a:hover {
@@ -252,6 +266,8 @@ main {
 }
 
 /* ============ АДАПТИВ ШАПКИ ============ */
+
+/* Планшеты и небольшие ноутбуки */
 @media (max-width: 1100px) {
     header ul { padding: 0 20px; }
     header #web-name a { font-size: 24px; }
@@ -263,39 +279,105 @@ main {
     #refill a { font-size: 18px; padding: 6px 12px; }
 }
 
+/* Мобильные устройства (основной адаптив) */
 @media (max-width: 900px) {
-    :root { --header-h: 110px; }
+    /* 1. УМЕНЬШАЕМ ВЫСОТУ ШАПКИ */
+    :root { --header-h: 70px; }
 
     header ul {
-        flex-wrap: wrap;
-        align-content: center;
-        padding: 6px 12px;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 15px;
     }
 
-    header #web-name { order: 1; height: 48px; margin-right: auto; }
-    header #web-name a { font-size: 20px; padding: 0 8px; }
-    #web-logo { width: 32px; height: 32px; margin-right: 8px; }
+    /* 2. ЛОГОТИП (Слева) */
+    header #web-name { 
+        order: 1; 
+        height: 100%; 
+        margin-right: 0; 
+    }
+    header #web-name a { 
+        font-size: 20px; 
+        padding: 0; 
+    }
+    #web-logo { 
+        width: 36px; 
+        height: 36px; 
+        margin-right: 0; 
+    }
+    .logo-text { 
+        display: none; 
+    }
 
-    header #balance { order: 2; height: 48px; font-size: 14px; padding: 0 8px; }
-    header #refill { order: 2; height: 48px; margin-left: 4px; }
-    #refill a { font-size: 14px; padding: 4px 10px; }
-
-    .nav-center {
-        order: 3;
-        position: static;
-        transform: none;
-        flex-basis: 100%;
-        width: 100%;
-        height: 44px;
+    /* 3. БАЛАНС (По центру, крупный) */
+    header #balance { 
+        order: 2; 
+        height: 100%; 
+        font-size: 18px;
+        padding: 0;
+        flex: 1; /* Занимает всё свободное место между лого и кнопкой */
+        display: flex;
         justify-content: center;
-        gap: 8px;
+        align-items: center;
+        color: #fff;
+        white-space: nowrap;
     }
-    .nav-center a { font-size: 15px; padding: 4px 10px; gap: 4px; }
-    .nav-center a img { height: 22px; width: 22px; }
-    
-    /* Панель выигрышей съезжает вниз на мобильных */
-    main { flex-direction: column; }
+    #bal-header {
+        font-size: 18px;
+        margin-left: 6px;
+        margin-right: 4px;
+        display: inline-block;
+        font-weight: bold;
+        color: orange;
+    }
+
+    /* 4. КНОПКА ПОПОЛНЕНИЯ (Справа) */
+    header #refill { 
+        order: 3; 
+        height: 100%; 
+        margin-left: 0; 
+    }
+    #refill a { 
+        font-size: 14px; 
+        padding: 8px 12px; 
+        background: rgba(255, 165, 0, 0.15);
+        border: 1px solid rgba(255, 165, 0, 0.3);
+        border-radius: 8px;
+        color: orange;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    #refill a:hover {
+        background: rgba(255, 165, 0, 0.3);
+    }
+    .dep-text { 
+        display: none; 
+    }
+    .dep-icon { 
+        display: block; 
+        font-size: 26px; 
+        font-weight: bold; 
+        line-height: 1; 
+        color: orange; 
+        margin-bottom: 2px;
+    }
+
+    /* Скрываем центральную навигацию на мобилках */
+    .nav-center {
+        display: none;
+    }
+
+    /* 5. ОСНОВНОЙ КОНТЕНТ */
+    main { 
+        flex-direction: column; 
+        height: auto !important; /* Убираем фиксированную высоту */
+        min-height: calc(100vh - var(--header-h));
+        overflow: visible !important;
+    }
     .cases-main-wrapper { flex: 1; width: 100%; }
+    
     #live-drop-panel {
         width: 100% !important;
         height: auto;
@@ -308,20 +390,22 @@ main {
     }
 }
 
+/* Очень маленькие экраны (до 480px) */
 @media (max-width: 480px) {
-    :root { --header-h: 100px; }
-    header ul { padding: 4px 8px; }
-    header #web-name { height: 44px; }
-    header #web-name a { font-size: 16px; padding: 0 4px; }
-    #web-logo { width: 28px; height: 28px; margin-right: 6px; }
-    header #balance { height: 44px; font-size: 12px; padding: 0 4px; }
-    #bal-header { margin-left: 4px; }
-    header #refill { height: 44px; margin-left: 2px; }
-    #refill a { font-size: 13px; padding: 4px 8px; }
-    .nav-center { height: 44px; gap: 4px; }
-    .nav-center a { font-size: 13px; padding: 4px 8px; gap: 3px; }
-    .nav-center a img { height: 18px; width: 18px; }
-    #dep-block { padding: 20px !important; }
+    :root { --header-h: 56px; } /* Ещё чуть-чуть уменьшаем */
+    
+    header ul { padding: 0 10px; }
+    
+    /* Логотип */
+    #web-logo { width: 32px; height: 32px; }
+    
+    /* Баланс */
+    header #balance { font-size: 15px; }
+    #bal-header { font-size: 15px; }
+    
+    /* Кнопка */
+    #refill a { padding: 6px 10px; }
+    .dep-icon { font-size: 22px; }
 }
 
 /* Убираем дёргающийся скролл */
