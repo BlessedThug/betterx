@@ -10,6 +10,170 @@
   const xBlock = document.getElementById('x-block');
   const statusSpan = document.getElementById('status');
 
+  // ============ ЗВУКОВОЙ ДВИЖОК (Web Audio API) ============
+  let audioCtx = null;
+  let crashMuted = false;
+  let crashSoundInitialized = false;
+
+  function getAudioCtx() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  function tone(opts) {
+    if (crashMuted) return;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const { freq = 440, freqEnd = null, type = 'sine',
+            duration = 0.2, gain = 0.15, delay = 0, attack = 0.005 } = opts;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (freqEnd !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), now + duration);
+    }
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(gain, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
+  }
+
+  function noise(opts) {
+    if (crashMuted) return;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const { duration = 0.15, gain = 0.12, delay = 0,
+            filterFreq = 2500, filterQ = 1.2, type = 'bandpass' } = opts;
+    const now = ctx.currentTime + delay;
+    const len = Math.floor(ctx.sampleRate * duration);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = filterFreq;
+    filter.Q.value = filterQ;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.03);
+  }
+
+  // ============ ТЕМАТИЧЕСКИЕ ЗВУКИ CRASH ============
+
+  // Подтверждение ставки — восходящий двухтон
+  function sndBetConfirm() {
+    tone({ freq: 660, type: 'sine', duration: 0.1, gain: 0.07 });
+    tone({ freq: 880, type: 'sine', duration: 0.14, gain: 0.08, delay: 0.08 });
+  }
+
+  // Тик обратного отсчёта (последние 5 секунд)
+  function sndTimerTick() {
+    tone({ freq: 740, type: 'triangle', duration: 0.055, gain: 0.05 });
+    tone({ freq: 1480, type: 'sine', duration: 0.04, gain: 0.02, delay: 0.01 });
+  }
+
+  // Старт раунда — низкий взлёт + взрыв рокота
+  function sndGameStart() {
+    tone({ freq: 100, freqEnd: 800, type: 'sawtooth', duration: 0.45, gain: 0.06 });
+    tone({ freq: 300, freqEnd: 1200, type: 'triangle', duration: 0.4, gain: 0.04, delay: 0.05 });
+    noise({ duration: 0.4, gain: 0.06, filterFreq: 900, filterQ: 0.5 });
+    tone({ freq: 70, freqEnd: 45, type: 'sine', duration: 0.4, gain: 0.12, delay: 0.05 });
+  }
+
+  // Вехи множителя — восходящая гамма C-мажор
+  const MILESTONES = [1.5, 2, 3, 5, 10, 25, 50, 100];
+  const MILESTONE_FREQS = [523.25, 587.33, 659.25, 698.46, 783.99, 880, 987.77, 1046.5];
+
+  function sndMilestone(level) {
+    const f = MILESTONE_FREQS[Math.min(level, MILESTONE_FREQS.length - 1)];
+    tone({ freq: f, type: 'sine', duration: 0.14, gain: 0.07 });
+    tone({ freq: f * 2, type: 'sine', duration: 0.2, gain: 0.035, delay: 0.01 });
+    if (level >= 4) {
+      // Для 10x+ добавляем "магический" обертон
+      tone({ freq: f * 3, type: 'triangle', duration: 0.18, gain: 0.025, delay: 0.03 });
+    }
+  }
+
+  // Кэшаут — звон монет, тем ярче и богаче, чем больше множитель
+  function sndCashout(multiplier) {
+    const coinsCount = multiplier >= 10 ? 5 : multiplier >= 5 ? 4 : multiplier >= 2 ? 3 : 2;
+    for (let i = 0; i < coinsCount; i++) {
+      const f = 1400 + Math.random() * 600;
+      tone({ freq: f, freqEnd: f * 0.6, type: 'triangle',
+             duration: 0.09, gain: 0.055, delay: i * 0.045 });
+      noise({ duration: 0.03, gain: 0.025,
+              filterFreq: f * 1.8, filterQ: 3, delay: i * 0.045 });
+    }
+    // Мажорный аккорд для средних и больших выигрышей
+    if (multiplier >= 2) {
+      const base = multiplier >= 25 ? 523.25 : multiplier >= 10 ? 587.33 : multiplier >= 5 ? 659.25 : 783.99;
+      [0, 4, 7].forEach((semi, i) => {
+        tone({
+          freq: base * Math.pow(2, semi / 12),
+          type: 'sine',
+          duration: 0.4,
+          gain: 0.07,
+          delay: 0.18 + i * 0.06
+        });
+      });
+    }
+    // Джекпот-фанфары
+    if (multiplier >= 25) {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+        tone({ freq: f, type: 'triangle', duration: 0.4, gain: 0.08, delay: 0.55 + i * 0.08 });
+      });
+    }
+  }
+
+  // Краш — глубокий грохот
+  function sndCrash() {
+    // Низкочастотный бум
+    tone({ freq: 90, freqEnd: 30, type: 'sawtooth', duration: 1.0, gain: 0.20 });
+    tone({ freq: 60, freqEnd: 25, type: 'sine', duration: 0.9, gain: 0.14, delay: 0.03 });
+    // Хруст обломков
+    noise({ duration: 0.7, gain: 0.12, filterFreq: 400, filterQ: 0.5 });
+    noise({ duration: 0.4, gain: 0.08, filterFreq: 1500, filterQ: 1.5, delay: 0.15 });
+    // Электрический разряд
+    tone({ freq: 220, freqEnd: 80, type: 'square', duration: 0.4, gain: 0.05, delay: 0.1 });
+  }
+
+  // Проигрыш (краш с активной ставкой)
+  function sndCrashLoss() {
+    const notes = [392, 329.63, 261.63, 196];
+    notes.forEach((f, i) => {
+      tone({ freq: f, type: 'sine', duration: 0.35, gain: 0.10, delay: i * 0.14 });
+    });
+  }
+
+  function initSoundToggle() {
+    if (crashSoundInitialized) return;
+    crashSoundInitialized = true;
+    const toggle = document.getElementById('crash-sound-toggle');
+    if (!toggle) return;
+    toggle.textContent = crashMuted ? '🔇' : '🔊';
+    toggle.classList.toggle('muted', crashMuted);
+    toggle.addEventListener('click', () => {
+      crashMuted = !crashMuted;
+      toggle.textContent = crashMuted ? '🔇' : '🔊';
+      toggle.classList.toggle('muted', crashMuted);
+      if (!crashMuted) tone({ freq: 660, type: 'sine', duration: 0.1, gain: 0.08 });
+    });
+  }
+
   // ========== ИНВЕНТАРЬ ==========
   let selectedInventoryItem = null;
 
@@ -147,13 +311,8 @@
   let isItemBet = false;
 
   // ========== ГЕНЕРАЦИЯ КРАШ-МНОЖИТЕЛЯ ==========
-  // Дизайн: базовое распределение даёт RTP ~88–92% (без учёта адаптации),
-  // а поверх него работает «память» о последних раундах игрока —
-  // после крупных множителей резко повышается шанс мгновенного краша.
   const MAX_MULT = 1000;
 
-  // Скользящее окно последних фактических результатов игрока
-  // (забор или точка краха — что игрок реально «получил»).
   const recentResults = [];
   const RECENT_LIMIT = 5;
 
@@ -164,14 +323,6 @@
   }
 
   function chance() {
-    // ===== 1. БАЗОВОЕ РАСПРЕДЕЛЕНИЕ (зонная модель) =====
-    // 30% — мгновенный краш (1.00–1.15)
-    // 27% — низкий          (1.15–2.00)
-    // 20% — средний         (2.00–4.00)
-    // 12% — хороший         (4.00–10.00)
-    // 7%  — крупный         (10.00–25.00)
-    // 3%  — большой         (25.00–75.00)
-    // 1%  — джекпот         (75.00–300.00)
     const u = Math.random();
     let raw;
 
@@ -191,19 +342,16 @@
       raw = 75.00 + Math.random() * 225.00;
     }
 
-    // ===== 2. АДАПТАЦИЯ ПО СЕРИИ =====
     if (recentResults.length > 0) {
       const r0 = recentResults[0];
       const r1 = recentResults[1];
       const r2 = recentResults[2];
 
-      // (a) Джекпот (>= 50x) — почти гарантированно красный следующий раунд
       if (r0 >= 50.00) {
         if (Math.random() < 0.90) {
           raw = Math.min(raw, 1.00 + Math.random() * 0.20);
         }
       }
-      // (b) Крупный (>= 5x) — вероятность краша растёт пропорционально размеру
       else if (r0 >= 5.00) {
         const crushChance = Math.min(0.80, 0.50 + r0 / 200);
         if (Math.random() < crushChance) {
@@ -211,14 +359,12 @@
         }
       }
 
-      // (c) Два подряд >= 2x — следующий скорее низкий
       if (r1 !== undefined && r0 >= 2.00 && r1 >= 2.00) {
         if (Math.random() < 0.55) {
           raw = Math.min(raw, 1.00 + Math.random() * 0.40);
         }
       }
 
-      // (d) Три подряд >= 1.5x — почти наверняка следующий ниже 1.5x
       if (r2 !== undefined && r0 >= 1.50 && r1 >= 1.50 && r2 >= 1.50) {
         if (Math.random() < 0.80) {
           raw = Math.min(raw, 1.00 + Math.random() * 0.30);
@@ -226,16 +372,11 @@
       }
     }
 
-    // ===== 3. ОГРАНИЧЕНИЕ И ОКРУГЛЕНИЕ =====
     const capped = Math.min(raw, MAX_MULT);
     return Math.max(1.00, Math.floor(capped * 100) / 100);
   }
 
   // ========== КРИВАЯ РОСТА МНОЖИТЕЛЯ ==========
-  // m(t) = exp(RATE * t^EXP)
-  //   EXP > 1 → dm/dt = 0 при t = 0, старт очень плавный.
-  //   Формула НЕ зависит от итогового краша — первые секунды любого
-  //   раунда проходят одинаково медленно, что критично для ручного забора.
   const GROWTH_RATE = 0.05;
   const GROWTH_EXP  = 1.4;
 
@@ -409,7 +550,6 @@
       isItemBet = false;
     }
 
-    // Автостоп ОПЦИОНАЛЕН: пустое поле = ручной забор
     if (targetMultiplier !== 0) {
       if (isNaN(targetMultiplier) || targetMultiplier < 1.01) {
         updateStatus('Ожидание');
@@ -435,6 +575,9 @@
     betMultiplierInput.disabled = true;
     betAmountInput.style.opacity = '0.5';
     betMultiplierInput.style.opacity = '0.5';
+
+    // Звуковое подтверждение
+    sndBetConfirm();
   }
 
   function resetBetConfirmation() {
@@ -458,6 +601,7 @@
   let endMultiplier = 1.00;
   let hasCashedOut = false;
   let cashoutMultiplier = 0;
+  let lastMilestoneIdx = -1;
 
   function showCrashText() {
     crashText.style.opacity = '1';
@@ -492,6 +636,7 @@
     isGrowing = true;
     hasCashedOut = false;
     cashoutMultiplier = 0;
+    lastMilestoneIdx = -1;
     blockInputElements();
     hideCrashText();
     multEl.style.animation = 'none';
@@ -499,7 +644,6 @@
     multEl.style.textShadow = '0 0 30px rgba(255, 165, 0, 0.7)';
     multEl.textContent = '1.00';
 
-    // Кнопка превращается в «ЗАБРАТЬ» на время раунда
     if (isBetConfirmed) {
       btn.disabled = false;
       btn.style.opacity = '1';
@@ -521,8 +665,16 @@
     const elapsedSec = (now - startTime) / 1000;
     const rawMult = multiplierAt(elapsedSec);
 
-    // ===== АВТОСТОП (опциональная страховка) =====
-    // Срабатывает ТОЛЬКО если цель меньше точки краша и ещё не забрано
+    // ===== ВЕХИ МНОЖИТЕЛЯ (звуковые пинги) =====
+    let newMilestoneLevel = -1;
+    while (lastMilestoneIdx + 1 < MILESTONES.length &&
+           rawMult >= MILESTONES[lastMilestoneIdx + 1]) {
+      lastMilestoneIdx++;
+      newMilestoneLevel = lastMilestoneIdx;
+    }
+    if (newMilestoneLevel !== -1) sndMilestone(newMilestoneLevel);
+
+    // ===== АВТОСТОП =====
     if (!hasCashedOut && isBetConfirmed && confirmedBetMultiplier > 0 &&
         confirmedBetMultiplier < endMultiplier && rawMult >= confirmedBetMultiplier) {
       executeCashout(confirmedBetMultiplier);
@@ -534,11 +686,12 @@
       isGrowing = false;
       multEl.textContent = endMultiplier.toFixed(2);
 
-      // Записываем результат игрока в «память» для адаптации сложности.
-      // Если ставки не было — серия не сбивается.
       if (isBetConfirmed) {
         pushRecentResult(hasCashedOut ? cashoutMultiplier : endMultiplier);
       }
+
+      // Драматичный звук краха
+      sndCrash();
 
       showCrashText();
 
@@ -547,13 +700,13 @@
         multEl.style.textShadow = '0 0 30px rgba(76, 175, 80, 0.9)';
       } else {
         processCrashLoss();
+        if (isBetConfirmed) setTimeout(sndCrashLoss, 400);
       }
 
       historyMuls.unshift(endMultiplier);
       if (historyMuls.length > 10) historyMuls.pop();
       updateHistoryDisplay();
 
-      // Multiplayer читает #x и точку краха именно в момент смены статуса
       updateStatus('Игра завершена');
 
       finalizeCrashVisual();
@@ -581,14 +734,15 @@
     hasCashedOut = true;
     cashoutMultiplier = Math.floor(mult * 100) / 100;
 
+    // Звук кэшаута — яркость зависит от множителя
+    sndCashout(cashoutMultiplier);
+
     processCashoutWinnings(cashoutMultiplier);
 
     btn.textContent = `✅ Забрано ${cashoutMultiplier.toFixed(2)}x`;
     btn.style.background = 'linear-gradient(45deg, #4CAF50, #2e7d32)';
     btn.disabled = true;
     btn.style.cursor = 'not-allowed';
-
-    // isGrowing НЕ трогаем — анимация продолжается до точки краха
   }
 
   function processCashoutWinnings(mult) {
@@ -597,9 +751,9 @@
     let winAmount;
 
     if (isItemBet) {
-      winAmount = totalPayout;              // предмет уже изъят — платим полную сумму
+      winAmount = totalPayout;
     } else {
-      winAmount = totalPayout - betAmount;  // чистая прибыль
+      winAmount = totalPayout - betAmount;
     }
 
     updateGlobalBalance(winAmount, 'add');
@@ -618,7 +772,6 @@
     updateBalanceHistoryDisplay();
   }
 
-  // ========== ПРОИГРЫШ ПО КРАШУ ==========
   function processCrashLoss() {
     const betAmount = confirmedBetAmount;
     if (!isBetConfirmed || betAmount <= 0) return;
@@ -709,6 +862,7 @@
       if (remainingTime <= 5) {
         timerText.style.color = '#ff4444';
         timerText.style.animation = 'pulse 0.5s infinite';
+        if (remainingTime > 0) sndTimerTick();
       } else {
         timerText.style.color = 'orange';
         timerText.style.animation = 'none';
@@ -720,6 +874,10 @@
     isWaitingForNextGame = false;
     hideTimer();
     updateStatus('Идёт игра');
+
+    // Аудио-контекст разогревается здесь, если ещё не был создан
+    getAudioCtx();
+    sndGameStart();
 
     if (isBetConfirmed && isItemBet && selectedInventoryItem) {
       if (window.InventoryManager) {
@@ -769,6 +927,13 @@
   document.addEventListener('DOMContentLoaded', function () {
     generateInitialHistory();
     btn.addEventListener('click', onMainButtonClick);
+
+    // Инициализируем аудио-контекст на первом пользовательском клике
+    const ensureAudioReady = () => { getAudioCtx(); };
+    document.addEventListener('click', ensureAudioReady, { once: true });
+    document.addEventListener('touchstart', ensureAudioReady, { once: true });
+
+    initSoundToggle();
 
     const style = document.createElement('style');
     style.textContent = `

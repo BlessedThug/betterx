@@ -4,7 +4,7 @@
     const MULTIPLIERS = [2, 4, 8, 16, 20, 24, 28, 32];
     const CARD_FLIP_DELAY = 900;
     const TOTAL_PAIRS = 8;
-    const TOTAL_ATTEMPTS = 3;   // всего попыток на всю игру
+    const TOTAL_ATTEMPTS = 3;
 
     // ============ DOM ============
     const boardEl = document.getElementById('memory-board');
@@ -27,13 +27,219 @@
     const historyListEl = document.getElementById('history-list');
     const balanceEl = document.getElementById('bal-header');
 
+    // ============ ЗВУКОВОЙ ДВИЖОК (Web Audio API) ============
+    let audioCtx = null;
+    let memMuted = false;
+    let memSoundInitialized = false;
+
+    function getAudioCtx() {
+        if (!audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+    }
+
+    function tone(opts) {
+        if (memMuted) return;
+        const ac = getAudioCtx();
+        if (!ac) return;
+        const { freq = 440, freqEnd = null, type = 'sine',
+                duration = 0.2, gain = 0.15, delay = 0, attack = 0.005 } = opts;
+        const now = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (freqEnd !== null) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), now + duration);
+        }
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(gain, now + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(g).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.03);
+    }
+
+    function noise(opts) {
+        if (memMuted) return;
+        const ac = getAudioCtx();
+        if (!ac) return;
+        const { duration = 0.15, gain = 0.12, delay = 0,
+                filterFreq = 2500, filterQ = 1.2, type = 'bandpass' } = opts;
+        const now = ac.currentTime + delay;
+        const len = Math.floor(ac.sampleRate * duration);
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const filter = ac.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = filterFreq;
+        filter.Q.value = filterQ;
+        const g = ac.createGain();
+        g.gain.setValueAtTime(gain, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        src.connect(filter).connect(g).connect(ac.destination);
+        src.start(now);
+        src.stop(now + duration + 0.03);
+    }
+
+    // ============ ТЕМАТИЧЕСКИЕ ЗВУКИ MEMORY ============
+
+    // Переворот карты — лёгкий шелест + «щёлк»
+    function sndCardFlip() {
+        noise({ duration: 0.08, gain: 0.06, filterFreq: 3200, filterQ: 1.2 });
+        noise({ duration: 0.045, gain: 0.045, filterFreq: 5200, filterQ: 2, delay: 0.06 });
+        tone({ freq: 660, freqEnd: 440, type: 'triangle', duration: 0.06, gain: 0.03, delay: 0.05 });
+    }
+
+    // Совпадение — тёплый звон + мажорный аккорд
+    function sndMatch(pairsFound) {
+        // Восходящий аккорд, чем больше пар — тем выше
+        const baseNotes = [
+            [523.25, 659.25, 783.99],       // C5-E5-G5
+            [587.33, 739.99, 880.00],       // D5-F#5-A5
+            [659.25, 830.61, 987.77],       // E5-G#5-B5
+            [698.46, 880.00, 1046.5],       // F5-A5-C6
+            [783.99, 987.77, 1174.66],      // G5-B5-D6
+            [880.00, 1108.73, 1318.51],     // A5-C#6-E6
+            [987.77, 1244.51, 1479.98],     // B5-D#6-F#6
+            [1046.5, 1318.51, 1567.98]      // C6-E6-G6
+        ];
+        const idx = Math.min(pairsFound - 1, baseNotes.length - 1);
+        const notes = baseNotes[idx];
+
+        notes.forEach((f, i) => {
+            tone({ freq: f, type: 'sine', duration: 0.22, gain: 0.075, delay: i * 0.06 });
+            tone({ freq: f * 2, type: 'triangle', duration: 0.14, gain: 0.025, delay: i * 0.06 });
+        });
+
+        // Волшебное «мерцание» поверх аккорда
+        for (let i = 0; i < 3; i++) {
+            tone({
+                freq: 2000 + Math.random() * 1000,
+                type: 'sine',
+                duration: 0.15,
+                gain: 0.02,
+                delay: 0.25 + i * 0.07
+            });
+        }
+    }
+
+    // Промах — мягкий нисходящий «бзз»
+    function sndMismatch() {
+        tone({ freq: 280, freqEnd: 180, type: 'triangle', duration: 0.22, gain: 0.07 });
+        tone({ freq: 200, freqEnd: 140, type: 'sine', duration: 0.25, gain: 0.05, delay: 0.03 });
+        noise({ duration: 0.14, gain: 0.03, filterFreq: 600, filterQ: 0.8, delay: 0.04 });
+    }
+
+    // Осталась последняя попытка — тревожный двойной бип
+    function sndLastAttempt() {
+        tone({ freq: 880, type: 'square', duration: 0.08, gain: 0.05 });
+        tone({ freq: 880, type: 'square', duration: 0.08, gain: 0.05, delay: 0.14 });
+        tone({ freq: 1320, type: 'sine', duration: 0.14, gain: 0.04, delay: 0.28 });
+    }
+
+    // Появление панели решения — «пауза со вздохом»
+    function sndDecisionPrompt() {
+        tone({ freq: 587.33, type: 'sine', duration: 0.15, gain: 0.06 });
+        tone({ freq: 493.88, type: 'sine', duration: 0.2, gain: 0.06, delay: 0.13 });
+        // Лёгкий «звоночек» вопроса
+        tone({ freq: 1174.66, type: 'triangle', duration: 0.18, gain: 0.035, delay: 0.32 });
+    }
+
+    // Прохождение ступени лестницы (когда повышается множитель)
+    function sndLadderStep(stepIndex) {
+        const freqs = [523.25, 587.33, 659.25, 698.46, 783.99, 880, 987.77, 1046.5];
+        const f = freqs[Math.min(stepIndex, freqs.length - 1)];
+        tone({ freq: f, type: 'sine', duration: 0.11, gain: 0.05 });
+        tone({ freq: f * 2, type: 'sine', duration: 0.18, gain: 0.025, delay: 0.01 });
+    }
+
+    // Кэшаут — звон монет (ярче при большем множителе)
+    function sndCashout(multiplier) {
+        const coinsCount = multiplier >= 16 ? 6 : multiplier >= 8 ? 5 : multiplier >= 4 ? 4 : 3;
+        for (let i = 0; i < coinsCount; i++) {
+            const f = 1400 + Math.random() * 600;
+            tone({ freq: f, freqEnd: f * 0.6, type: 'triangle',
+                   duration: 0.09, gain: 0.055, delay: i * 0.045 });
+            noise({ duration: 0.025, gain: 0.025,
+                    filterFreq: f * 1.8, filterQ: 3, delay: i * 0.045 });
+        }
+
+        // Мажорный аккорд для больших множителей
+        if (multiplier >= 8) {
+            const base = multiplier >= 24 ? 523.25 : multiplier >= 16 ? 587.33 : 659.25;
+            [0, 4, 7, 12].forEach((semi, i) => {
+                tone({
+                    freq: base * Math.pow(2, semi / 12),
+                    type: 'sine',
+                    duration: 0.4,
+                    gain: 0.06,
+                    delay: 0.2 + i * 0.05
+                });
+            });
+        }
+
+        // Фанфара для максимума
+        if (multiplier >= 28) {
+            [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+                tone({ freq: f, type: 'triangle', duration: 0.4, gain: 0.08, delay: 0.5 + i * 0.08 });
+            });
+        }
+    }
+
+    // Полный проигрыш — грустный тромбон
+    function sndLoss() {
+        const notes = [392, 370, 349.23, 329.63];
+        notes.forEach((f, i) => {
+            tone({ freq: f, freqEnd: f * 0.92, type: 'sawtooth',
+                   duration: 0.28, gain: 0.08, delay: i * 0.18 });
+        });
+        tone({ freq: 261.63, freqEnd: 246.94, type: 'sawtooth',
+               duration: 0.6, gain: 0.09, delay: 0.75 });
+    }
+
+    // Клик по UI
+    function sndUIClick() {
+        tone({ freq: 880, type: 'triangle', duration: 0.04, gain: 0.04 });
+    }
+
+    // Старт игры — восходящая гамма
+    function sndGameStart() {
+        [523.25, 587.33, 659.25, 783.99, 880].forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.12, gain: 0.06, delay: i * 0.07 });
+        });
+    }
+
+    function initSoundToggle() {
+        if (memSoundInitialized) return;
+        memSoundInitialized = true;
+        const toggle = document.getElementById('memory-sound-toggle');
+        if (!toggle) return;
+        toggle.textContent = memMuted ? '🔇' : '🔊';
+        toggle.classList.toggle('muted', memMuted);
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            memMuted = !memMuted;
+            toggle.textContent = memMuted ? '🔇' : '🔊';
+            toggle.classList.toggle('muted', memMuted);
+            if (!memMuted) tone({ freq: 660, type: 'sine', duration: 0.1, gain: 0.08 });
+        });
+    }
+
     // ============ СОСТОЯНИЕ ============
     let state = {
         board: [],
         firstPick: null,
         pairsFound: 0,
         attemptsLeft: TOTAL_ATTEMPTS,
-        phase: 'idle',      // idle | playing | decision | resolving | gameover
+        phase: 'idle',
         bet: 0,
         usedItem: null,
         revealTimer: null,
@@ -117,7 +323,6 @@
         state.board.forEach((_, idx) => updateCardVisual(idx));
     }
 
-    // ============ РАСКРЫТИЕ ВСЕХ КАРТ В КОНЦЕ ИГРЫ ============
     function revealAllCards() {
         if (!state.board || state.board.length === 0) return;
 
@@ -132,10 +337,8 @@
             const el = boardEl.children[idx];
             if (!el) return;
 
-            // Подсвечиваем карты, которые так и не собрали в пару
             el.classList.toggle('missed', !card.matched);
 
-            // Каскадное раскрытие — карты переворачиваются друг за другом
             const inner = el.querySelector('.memory-card-inner');
             if (inner) inner.style.transitionDelay = (idx * 35) + 'ms';
         });
@@ -234,6 +437,7 @@
 
             card.addEventListener('click', () => {
                 if (state.phase !== 'idle' && state.phase !== 'gameover') return;
+                sndUIClick();
 
                 if (selectedInventoryItem && selectedInventoryItem.id === item.id) {
                     selectedInventoryItem = null;
@@ -282,7 +486,6 @@
             }
         }
 
-        // Списание
         let betAmount;
         let usedItem = null;
 
@@ -303,7 +506,7 @@
         state.bet = betAmount;
         state.usedItem = usedItem;
         state.pairsFound = 0;
-        state.attemptsLeft = TOTAL_ATTEMPTS;   // всегда 3 на старте
+        state.attemptsLeft = TOTAL_ATTEMPTS;
         state.firstPick = null;
         state.board = generateBoard();
         state.phase = 'playing';
@@ -317,6 +520,10 @@
         updateProgress();
         updateCurrentBetDisplay();
 
+        // Разогрев аудио + звук старта
+        getAudioCtx();
+        sndGameStart();
+
         if (window.forceSaveBalance) window.forceSaveBalance();
     }
 
@@ -329,25 +536,25 @@
         if (card.matched) return;
         if (card.revealed) return;
 
-        // Первая карта
         if (state.firstPick === null) {
             card.revealed = true;
             state.firstPick = idx;
             updateCardVisual(idx);
+            sndCardFlip();
             setStatus(`🤔 Ищите пару... (попыток: ${state.attemptsLeft})`);
             return;
         }
 
-        // Вторая карта
         card.revealed = true;
         updateCardVisual(idx);
+        sndCardFlip();
 
         const first = state.board[state.firstPick];
         const second = card;
         const firstIdx = state.firstPick;
 
         if (first.symbol === second.symbol) {
-            // ✅ MATCH — попытки НЕ пополняются
+            // ✅ MATCH
             state.locked = true;
             setTimeout(() => {
                 first.matched = true;
@@ -360,15 +567,22 @@
                 updateCardVisual(state.board.indexOf(second));
                 updateProgress();
 
+                // Звук совпадения — восходящий по уровню пар
+                sndMatch(state.pairsFound);
+                sndLadderStep(state.pairsFound - 1);
+
                 if (state.pairsFound === TOTAL_PAIRS) {
                     setTimeout(() => cashout(true), 400);
                 } else {
                     state.phase = 'decision';
-                    showDecision();
+                    setTimeout(() => {
+                        showDecision();
+                        sndDecisionPrompt();
+                    }, 200);
                 }
             }, 350);
         } else {
-            // ❌ MISMATCH — тратим попытку
+            // ❌ MISMATCH
             state.locked = true;
             state.attemptsLeft--;
             updateProgress();
@@ -378,8 +592,14 @@
             updateCardVisual(firstIdx);
             updateCardVisual(idx);
 
+            sndMismatch();
+
+            // Если осталась последняя попытка — тревожный сигнал
+            if (state.attemptsLeft === 1 && state.attemptsLeft > 0) {
+                setTimeout(sndLastAttempt, 350);
+            }
+
             if (state.attemptsLeft <= 0) {
-                // Попытки кончились → проигрыш
                 setStatus(`💀 Попытки кончились! Все ${TOTAL_ATTEMPTS} использованы.`, 'error');
                 state.phase = 'resolving';
                 state.revealTimer = setTimeout(() => {
@@ -393,7 +613,6 @@
                     loseGame();
                 }, CARD_FLIP_DELAY);
             } else {
-                // Остались попытки → продолжаем
                 setStatus(`❌ Не пара! Осталось попыток: ${state.attemptsLeft}.`, 'error');
                 state.phase = 'resolving';
                 state.revealTimer = setTimeout(() => {
@@ -461,12 +680,15 @@
 
         addToHistory(state.pairsFound, profit, true, mult);
 
+        // Звук кэшаута в зависимости от множителя
+        sndCashout(mult);
+
         if (state.pairsFound >= 3) triggerWinEffect();
 
         state.phase = 'gameover';
         state.locked = true;
         hideDecision();
-        revealAllCards();   // ← раскрываем все карты в конце игры
+        revealAllCards();
         resetButtons();
 
         if (window.forceSaveBalance) window.forceSaveBalance();
@@ -479,7 +701,9 @@
 
         setStatus(`💀 ПРОИГРЫШ! Ставка ${state.bet.toLocaleString()} ₽ сгорела. Карты раскрыты — смотрите, где что было.`, 'error');
 
-        // Даём картам вернуться рубашкой вверх, а затем плавно раскрываем всё поле
+        // Печальный тромбон с задержкой, чтобы не наложиться на финальный mismatch
+        setTimeout(sndLoss, 300);
+
         setTimeout(revealAllCards, 300);
 
         addBalanceHistory(-state.bet, `Memory (промах на ${state.pairsFound + 1}-й паре)`);
@@ -498,6 +722,7 @@
     // ============ ПРОДОЛЖИТЬ ============
     function continueGame() {
         if (state.phase !== 'decision') return;
+        sndUIClick();
         hideDecision();
         state.phase = 'playing';
         state.locked = false;
@@ -590,6 +815,12 @@
         renderLadder();
         updateProgress();
 
+        // Кнопка звука + разогрев аудио
+        initSoundToggle();
+        const ensureAudioReady = () => getAudioCtx();
+        document.addEventListener('click', ensureAudioReady, { once: true });
+        document.addEventListener('touchstart', ensureAudioReady, { once: true });
+
         state.board = [];
         renderBoard();
 
@@ -600,6 +831,7 @@
         document.querySelectorAll('.quick-bet').forEach(btn => {
             btn.addEventListener('click', () => {
                 if (state.phase !== 'idle' && state.phase !== 'gameover') return;
+                sndUIClick();
                 if (selectedInventoryItem) {
                     selectedInventoryItem = null;
                     updateInventoryDisplay();

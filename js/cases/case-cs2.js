@@ -312,6 +312,10 @@ function startWheelSpin(track, winIndex, winItem) {
     setTimeout(() => {
         track.style.transition = 'transform 3.5s cubic-bezier(0.1,0.7,0.1,1)';
         track.style.transform = `translate(${target}px, -50%)`;
+
+        // 🔉 Звук тиков рулетки (нарастающее замедление 3.5 сек)
+        if (window.CaseSounds) CaseSounds.play.spinSequence(3500);
+
         setTimeout(() => showWinResult(winItem), 3500);
     }, 100);
 }
@@ -321,6 +325,10 @@ function showWinResult(winItem) {
     const winImage = document.getElementById('case-cs2-win-image');
     const winText = document.getElementById('case-cs2-win-text');
     if (!winDisplay || !winImage || !winText) return;
+
+    // 🔉 Звук победы по тиру
+    if (window.CaseSounds) CaseSounds.play.winTier(winItem.tier);
+
     currentWinItem = winItem;
     winImage.src = winItem.img;
     winText.textContent = `Вы выиграли: ${winItem.name}!`;
@@ -362,8 +370,24 @@ function createWinChoiceDialog(winItem) {
     overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:999;';
     document.body.appendChild(overlay);
 
-    function keepItem() { if (!winItem) return; addItemToInventory(winItem.name, winItem.img, winItem.tier); closeWinChoiceDialog(); resetCaseState(); }
-    function sellItem() { if (!winItem) return; window.globalBalance += price; updateBalanceDisplay(); showCustomAlert(`Предмет продан за ${price.toLocaleString('ru-RU')} ₽!`, 'success'); closeWinChoiceDialog(); resetCaseState(); }
+    function keepItem() {
+        if (!winItem) return;
+        // 🔉 Звук сохранения в инвентарь
+        if (window.CaseSounds) CaseSounds.play.saveItem();
+        addItemToInventory(winItem.name, winItem.img, winItem.tier);
+        closeWinChoiceDialog();
+        resetCaseState();
+    }
+    function sellItem() {
+        if (!winItem) return;
+        // 🔉 Звук продажи (кассовый аппарат)
+        if (window.CaseSounds) CaseSounds.play.sellItem();
+        window.globalBalance += price;
+        updateBalanceDisplay();
+        showCustomAlert(`Предмет продан за ${price.toLocaleString('ru-RU')} ₽!`, 'success');
+        closeWinChoiceDialog();
+        resetCaseState();
+    }
     function closeWithSave() { keepItem(); }
 
     document.getElementById('keep-item-btn-cs2').onclick = keepItem;
@@ -394,6 +418,10 @@ function openCase() {
     try {
         isSpinning = true;
         updateOpenButtonState();
+
+        // 🔉 Звук открытия кейса (механический "ка-чунк")
+        if (window.CaseSounds) CaseSounds.play.caseOpen();
+
         window.globalBalance -= CASE_PRICE;
         updateBalanceDisplay();
         const btn = document.querySelector('#case-cs2 .case-open-btn button');
@@ -429,6 +457,8 @@ function openCase() {
         startWheelSpin(track, winIndex, winItem);
     } catch (e) {
         console.error(e);
+        // 🔉 Звук ошибки
+        if (window.CaseSounds) CaseSounds.play.error();
         window.globalBalance += CASE_PRICE;
         updateBalanceDisplay();
         resetCaseState();

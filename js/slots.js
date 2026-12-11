@@ -14,12 +14,201 @@
     const closeInfoBtn = document.getElementById('closeInfoBtn');
     const combosList = document.querySelector('.combos-list');
 
+    // ============ ЗВУКОВОЙ ДВИЖОК (Web Audio API) ============
+    let audioCtx = null;
+    let slotsMuted = false;
+    let slotsSoundInitialized = false;
+
+    function getAudioCtx() {
+        if (!audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+    }
+
+    function tone(opts) {
+        if (slotsMuted) return;
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const { freq = 440, freqEnd = null, type = 'sine',
+                duration = 0.2, gain = 0.15, delay = 0, attack = 0.005 } = opts;
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (freqEnd !== null) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), now + duration);
+        }
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(gain, now + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.03);
+    }
+
+    function noise(opts) {
+        if (slotsMuted) return;
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const { duration = 0.15, gain = 0.12, delay = 0,
+                filterFreq = 2500, filterQ = 1.2, type = 'bandpass' } = opts;
+        const now = ctx.currentTime + delay;
+        const len = Math.floor(ctx.sampleRate * duration);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = filterFreq;
+        filter.Q.value = filterQ;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(gain, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        src.connect(filter).connect(g).connect(ctx.destination);
+        src.start(now);
+        src.stop(now + duration + 0.03);
+    }
+
+    // ============ ТЕМАТИЧЕСКИЕ ЗВУКИ СЛОТОВ ============
+
+    // Дёрганье рычага: механический щелчок + пружина
+    function sndLeverPull() {
+        noise({ duration: 0.12, gain: 0.06, filterFreq: 1800, filterQ: 1 });
+        tone({ freq: 180, freqEnd: 420, type: 'sawtooth', duration: 0.18, gain: 0.05, delay: 0.04 });
+        noise({ duration: 0.07, gain: 0.05, filterFreq: 3200, filterQ: 2.5, delay: 0.24 });
+        tone({ freq: 420, freqEnd: 200, type: 'triangle', duration: 0.14, gain: 0.05, delay: 0.26 });
+    }
+
+    // Тик барабана — очень тихий механический «клац»
+    function sndReelTick(reelIndex) {
+        const baseFreq = 6500 + reelIndex * 400;
+        noise({ duration: 0.014, gain: 0.022, filterFreq: baseFreq, filterQ: 4 });
+    }
+
+    // Остановка барабана — глухой «тук» + металлический призвук
+    function sndReelStop(reelIndex) {
+        const pitches = [220, 293.66, 392]; // A3, D4, G4 — восходящее трио
+        const basePitch = pitches[reelIndex] || 330;
+        tone({ freq: basePitch, freqEnd: basePitch * 0.55, type: 'sine',
+               duration: 0.14, gain: 0.10 });
+        noise({ duration: 0.07, gain: 0.09, filterFreq: 1800, filterQ: 1.4 });
+        tone({ freq: basePitch * 2.5, type: 'triangle', duration: 0.18, gain: 0.05, delay: 0.02 });
+    }
+
+    // Небольшой выигрыш — три весёлые ноты
+    function sndWinSmall() {
+        [523.25, 659.25, 783.99].forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.17, gain: 0.08, delay: i * 0.09 });
+        });
+    }
+
+    // Средний выигрыш — восходящая гамма + мажорный аккорд
+    function sndWinMedium() {
+        [523.25, 587.33, 659.25, 783.99, 880].forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.18, gain: 0.08, delay: i * 0.08 });
+        });
+        [523.25, 659.25, 783.99].forEach(f => {
+            tone({ freq: f, type: 'sine', duration: 0.45, gain: 0.07, delay: 0.52 });
+        });
+    }
+
+    // Большой выигрыш — длинная фанфара
+    function sndBigWin() {
+        const seq = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+        seq.forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.22, gain: 0.09, delay: i * 0.09 });
+        });
+        [523.25, 659.25, 783.99, 1046.5].forEach(f => {
+            tone({ freq: f, type: 'sine', duration: 0.7, gain: 0.08, delay: 0.62 });
+        });
+        // Немного «монеток» для вкуса
+        for (let i = 0; i < 4; i++) setTimeout(sndCoinDrop, 200 + i * 80);
+    }
+
+    // Джекпот — грандиозная фанфара + дождь монет + мерцание
+    function sndJackpot() {
+        const seq = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568];
+        seq.forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.26, gain: 0.10, delay: i * 0.09 });
+            tone({ freq: f * 2, type: 'sine', duration: 0.18, gain: 0.04, delay: i * 0.09 });
+        });
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(f => {
+            tone({ freq: f, type: 'sine', duration: 0.9, gain: 0.085, delay: 0.62 });
+        });
+        for (let i = 0; i < 10; i++) setTimeout(sndCoinDrop, 120 + i * 75);
+    }
+
+    // Падение монеты
+    function sndCoinDrop() {
+        const f = 1800 + Math.random() * 800;
+        tone({ freq: f, freqEnd: f * 0.6, type: 'triangle', duration: 0.06, gain: 0.045 });
+        noise({ duration: 0.02, gain: 0.02, filterFreq: f * 1.5, filterQ: 4 });
+    }
+
+    // Грустный тромбон (полный проигрыш)
+    function sndLoss() {
+        const notes = [392, 370, 349.23, 329.63];
+        notes.forEach((f, i) => {
+            tone({ freq: f, freqEnd: f * 0.93, type: 'sawtooth',
+                   duration: 0.28, gain: 0.08, delay: i * 0.18 });
+        });
+        tone({ freq: 261.63, freqEnd: 246.94, type: 'sawtooth',
+               duration: 0.55, gain: 0.09, delay: 0.75 });
+    }
+
+    // Частичный возврат (выплата < ставки) — нейтральный двухтоновый «вздох»
+    function sndPartialWin() {
+        tone({ freq: 440, type: 'sine', duration: 0.15, gain: 0.07 });
+        tone({ freq: 349.23, type: 'sine', duration: 0.2, gain: 0.07, delay: 0.15 });
+    }
+
+    // Клик по UI (кнопки, инвентарь)
+    function sndUIClick() {
+        tone({ freq: 880, type: 'triangle', duration: 0.04, gain: 0.04 });
+    }
+
+    // Выбор победного звука по уровню
+    function pickWinSound(totalWin, betAmount, winLines) {
+        if (totalWin === 0) { sndLoss(); return; }
+        const totalMult = totalWin / betAmount;
+        const hasMythic = winLines.some(l => l.symbol.tier === 'mythic');
+        const hasLegendary = winLines.some(l => l.symbol.tier === 'legendary');
+
+        if (hasMythic || totalMult >= 20) { sndJackpot(); return; }
+        if (hasLegendary || totalMult >= 10) { sndBigWin(); return; }
+        if (totalMult >= 3) { sndWinMedium(); return; }
+        if (totalMult >= 1) { sndWinSmall(); return; }
+        sndPartialWin();
+    }
+
+    function initSoundToggle() {
+        if (slotsSoundInitialized) return;
+        slotsSoundInitialized = true;
+        const toggle = document.getElementById('slots-sound-toggle');
+        if (!toggle) return;
+        toggle.textContent = slotsMuted ? '🔇' : '🔊';
+        toggle.classList.toggle('muted', slotsMuted);
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            slotsMuted = !slotsMuted;
+            toggle.textContent = slotsMuted ? '🔇' : '🔊';
+            toggle.classList.toggle('muted', slotsMuted);
+            if (!slotsMuted) tone({ freq: 660, type: 'sine', duration: 0.1, gain: 0.08 });
+        });
+    }
+
     // ============ СОСТОЯНИЕ ============
     let spinning = false;
     let selectedInventoryItem = null;
 
     // ============ КОНФИГУРАЦИЯ СИМВОЛОВ ============
-    // weight — вес (шанс выпадения). Суммарный вес не обязательно 100 — алгоритм нормализует.
     const SYMBOLS = [
         { emoji: '🍒', name: 'Вишня',    value: 2,   weight: 32, tier: 'common'    },
         { emoji: '🍋', name: 'Лимон',    value: 3,   weight: 28, tier: 'common'    },
@@ -30,8 +219,6 @@
         { emoji: '⭐', name: 'Звезда',   value: 200, weight: 2,  tier: 'mythic'    },
     ];
 
-    // Линии выплат: [row, col] для каждой из 3 ячеек
-    // row: 0=верх, 1=центр, 2=низ; col: 0..2 = номер барабана
     const PAYLINES = [
         { id: 1, name: 'Верхняя',       cells: [[0, 0], [0, 1], [0, 2]] },
         { id: 2, name: 'Средняя',       cells: [[1, 0], [1, 1], [1, 2]] },
@@ -51,7 +238,6 @@
         return SYMBOLS[0];
     }
 
-    // Генерируем финальную сетку [row][col] (3x3)
     function generateGrid() {
         const grid = [[], [], []];
         for (let row = 0; row < 3; row++) {
@@ -114,7 +300,6 @@
         });
     }
 
-    // Начальная заливка барабанов случайными символами
     function initReelsRandom() {
         const reels = document.querySelectorAll('.reel');
         reels.forEach(reelEl => {
@@ -131,7 +316,7 @@
 
         reels.forEach((reelEl, reelIndex) => {
             const symbolEls = reelEl.querySelectorAll('.symbol');
-            const duration = 900 + reelIndex * 400; // 900, 1300, 1700
+            const duration = 900 + reelIndex * 400;
             const startTime = performance.now();
             const interval = 55;
 
@@ -144,7 +329,9 @@
                     clearInterval(timer);
                     reelEl.classList.remove('spinning');
 
-                    // Финальные символы
+                    // Звук остановки барабана
+                    sndReelStop(reelIndex);
+
                     symbolEls.forEach((el, row) => {
                         el.textContent = finalGrid[row][reelIndex].emoji;
                     });
@@ -158,6 +345,11 @@
                     symbolEls.forEach(el => {
                         el.textContent = getRandomSymbol().emoji;
                     });
+
+                    // Дробный цокот барабана (с вероятностью 45%, чтобы не было каши)
+                    if (Math.random() < 0.45) {
+                        sndReelTick(reelIndex);
+                    }
                 }
             }, interval);
         });
@@ -181,11 +373,8 @@
         return { totalWin, winLines };
     }
 
-    // ============ ПОДСВЕТКА ВЫИГРЫШНЫХ СИМВОЛОВ ============
     function highlightWinningSymbols(winLines) {
-        // Сброс
         document.querySelectorAll('.symbol.winning').forEach(el => el.classList.remove('winning'));
-
         if (winLines.length === 0) return;
 
         const reels = document.querySelectorAll('.reel');
@@ -243,24 +432,24 @@
 
         toggleBetInputs(true);
 
-        // Генерируем финальную сетку
+        // Разогреваем аудио внутри пользовательского жеста
+        getAudioCtx();
+        sndLeverPull();
+
         const finalGrid = generateGrid();
 
-        // Анимируем
         animateReels(finalGrid, () => {
             finishSpin(finalGrid);
         });
     }
 
     function finishSpin(finalGrid) {
-        // Скрываем старую подсветку и ставим финальные символы
         renderGrid(finalGrid);
 
         const betAmount = parseFloat(betAmountInput.value) || 0;
         let actualBetAmount = betAmount;
         let usedInventoryItem = null;
 
-        // Снятие ставки
         if (selectedInventoryItem) {
             actualBetAmount = selectedInventoryItem.price;
             usedInventoryItem = selectedInventoryItem;
@@ -291,10 +480,7 @@
             updateBalanceDisplay();
         }
 
-        // Проверка выигрышей
         const { totalWin, winLines } = checkWins(finalGrid, actualBetAmount);
-
-        // Подсветка
         highlightWinningSymbols(winLines);
 
         let resultMessage = '';
@@ -310,7 +496,6 @@
             const profitStr = profit >= 0 ? `+${profit.toLocaleString()}` : profit.toLocaleString();
 
             if (profit < 0) {
-                // Частичный возврат
                 resultMessage = `😐 Совпадения!<br>Выплата: ${totalWin.toLocaleString()} ₽ (${profitStr} ₽)`;
                 resultClass = 'result-lose';
                 addBalanceHistory(profit, `Slots (${winLines.length} лин.)`);
@@ -325,6 +510,9 @@
                 addBalanceHistory(profit, `Выигрыш в Slots (${winLines.length} лин.)`);
             }
         }
+
+        // ============ ЗВУК РЕЗУЛЬТАТА ============
+        pickWinSound(totalWin, actualBetAmount, winLines);
 
         updateBalanceDisplay();
         resultText.innerHTML = resultMessage;
@@ -392,7 +580,7 @@
         }
     }
 
-    // ============ ИСТОРИЯ БАЛАНСА (как в wheel.js) ============
+    // ============ ИСТОРИЯ БАЛАНСА ============
     function addBalanceHistory(amount, description) {
         const historyContainer = document.getElementById('hb');
         if (!historyContainer) return;
@@ -511,6 +699,7 @@
 
             card.addEventListener('click', () => {
                 if (spinning) return;
+                sndUIClick();
 
                 if (selectedInventoryItem && selectedInventoryItem.id === item.id) {
                     selectedInventoryItem = null;
@@ -539,7 +728,6 @@
         if (!combosList) return;
         combosList.innerHTML = '';
 
-        // Сортируем по возрастанию множителя
         const sorted = [...SYMBOLS].sort((a, b) => a.value - b.value);
 
         sorted.forEach(sym => {
@@ -559,6 +747,7 @@
 
     function openInfoModal() {
         if (!infoOverlay || !infoBlock) return;
+        sndUIClick();
         infoOverlay.classList.add('active');
         infoBlock.classList.add('active');
     }
@@ -578,16 +767,23 @@
         updateInventoryDisplay();
         updateCurrentBetDisplay();
 
-        // Кнопки
+        // Кнопка звука
+        initSoundToggle();
+
+        // Разогреваем аудио-контекст на первом клике
+        const ensureAudioReady = () => getAudioCtx();
+        document.addEventListener('click', ensureAudioReady, { once: true });
+        document.addEventListener('touchstart', ensureAudioReady, { once: true });
+
         spinBtn.addEventListener('click', startSpin);
         if (infoBtn) infoBtn.addEventListener('click', openInfoModal);
         if (closeInfoBtn) closeInfoBtn.addEventListener('click', closeInfoModal);
         if (infoOverlay) infoOverlay.addEventListener('click', closeInfoModal);
 
-        // Быстрые ставки
         document.querySelectorAll('.quick-bet').forEach(btn => {
             btn.addEventListener('click', () => {
                 if (spinning) return;
+                sndUIClick();
                 if (selectedInventoryItem) {
                     selectedInventoryItem = null;
                     updateInventoryDisplay();
@@ -608,7 +804,6 @@
             }
         });
 
-        // Синхронизация баланса и обновление инвентаря
         setInterval(() => {
             if (balanceEl) {
                 const displayed = parseFloat(balanceEl.textContent);
@@ -619,7 +814,6 @@
             updateInventoryDisplay();
         }, 1000);
 
-        // Хук на добавление предметов
         if (window.InventoryManager) {
             const originalAddItem = window.InventoryManager.addItem;
             window.InventoryManager.addItem = function (...args) {
@@ -629,7 +823,6 @@
             };
         }
 
-        // Esc закрывает инфо-модалку
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') closeInfoModal();
         });

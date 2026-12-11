@@ -347,6 +347,7 @@ function gamesStartWheelSpin(track, winIndex, winItem) {
 
     track.style.transition = 'none';
     track.style.transform = 'translate(0px, -50%)';
+    if (window.CaseSounds) CaseSounds.play.spinSequence(3500);
     
     setTimeout(() => {
         track.style.transition = 'transform 3.5s cubic-bezier(0.1,0.7,0.1,1)';
@@ -360,6 +361,7 @@ function gamesShowWinResult(winItem) {
     const winImage = document.getElementById('case-games-win-image');
     const winText = document.getElementById('case-games-win-text');
     if (!winDisplay || !winImage || !winText) return;
+    if (window.CaseSounds) CaseSounds.play.winTier(winItem.tier);
 
     gamesCurrentWinItem = winItem;
     winImage.src = winItem.img;
@@ -410,6 +412,7 @@ function gamesCreateWinChoiceDialog(winItem) {
 
     function keepItem() {
         if (!winItem) return;
+        if (window.CaseSounds) CaseSounds.play.saveItem();
         gamesAddToInventory(winItem.name, winItem.img, winItem.tier);
         gamesCloseWinChoiceDialog();
         gamesResetCaseState();
@@ -417,6 +420,7 @@ function gamesCreateWinChoiceDialog(winItem) {
 
     function sellItem() {
         if (!winItem) return;
+        if (window.CaseSounds) CaseSounds.play.sellItem();
         window.globalBalance += price;
         gamesUpdateBalanceDisplay();
         gamesShowAlert(`Игра продана за ${price.toLocaleString('ru-RU')} ₽!`, 'success');
@@ -445,6 +449,7 @@ function gamesOpenCase() {
     try {
         gamesIsSpinning = true;
         gamesUpdateButtonState();
+        if (window.CaseSounds) CaseSounds.play.caseOpen();
 
         window.globalBalance -= GAMES_CASE_PRICE;
         gamesUpdateBalanceDisplay();
@@ -492,6 +497,7 @@ function gamesOpenCase() {
 
     } catch (e) {
         console.error('Ошибка открытия игрового кейса:', e);
+        if (window.CaseSounds) CaseSounds.play.error();
         window.globalBalance += GAMES_CASE_PRICE;
         gamesUpdateBalanceDisplay();
         gamesResetCaseState();

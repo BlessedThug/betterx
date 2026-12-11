@@ -347,6 +347,7 @@ function itemsStartWheelSpin(track, winIndex, winItem) {
 
     track.style.transition = 'none';
     track.style.transform = 'translate(0px, -50%)';
+    if (window.CaseSounds) CaseSounds.play.spinSequence(3500);
     
     setTimeout(() => {
         track.style.transition = 'transform 3.5s cubic-bezier(0.1,0.7,0.1,1)';
@@ -360,6 +361,7 @@ function itemsShowWinResult(winItem) {
     const winImage = document.getElementById('case-items-win-image');
     const winText = document.getElementById('case-items-win-text');
     if (!winDisplay || !winImage || !winText) return;
+    if (window.CaseSounds) CaseSounds.play.winTier(winItem.tier);
 
     itemsCurrentWinItem = winItem;
     winImage.src = winItem.img;
@@ -410,6 +412,7 @@ function itemsCreateWinChoiceDialog(winItem) {
 
     function keepItem() {
         if (!winItem) return;
+        if (window.CaseSounds) CaseSounds.play.saveItem();
         itemsAddToInventory(winItem.name, winItem.img, winItem.tier);
         itemsCloseWinChoiceDialog();
         itemsResetCaseState();
@@ -417,6 +420,7 @@ function itemsCreateWinChoiceDialog(winItem) {
 
     function sellItem() {
         if (!winItem) return;
+        if (window.CaseSounds) CaseSounds.play.sellItem();
         window.globalBalance += price;
         itemsUpdateBalanceDisplay();
         itemsShowAlert(`Предмет продан за ${price.toLocaleString('ru-RU')} ₽!`, 'success');
@@ -445,6 +449,7 @@ function itemsOpenCase() {
     try {
         itemsIsSpinning = true;
         itemsUpdateButtonState();
+        if (window.CaseSounds) CaseSounds.play.caseOpen();
 
         window.globalBalance -= ITEMS_CASE_PRICE;
         itemsUpdateBalanceDisplay();
@@ -493,6 +498,7 @@ function itemsOpenCase() {
 
     } catch (e) {
         console.error('Ошибка открытия предметного кейса:', e);
+        if (window.CaseSounds) CaseSounds.play.error();
         window.globalBalance += ITEMS_CASE_PRICE;
         itemsUpdateBalanceDisplay();
         itemsResetCaseState();

@@ -14,9 +14,251 @@
     const undoBtn = document.getElementById('undo-bet-btn');
     const clearBtn = document.getElementById('clear-bets-btn');
 
+    // ============ ЗВУКОВОЙ ДВИЖОК (Web Audio API) ============
+    let audioCtx = null;
+    let rouletteMuted = false;
+    let rouletteSoundInitialized = false;
+    let scheduledTimeouts = [];
+
+    function getAudioCtx() {
+        if (!audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+    }
+
+    function tone(opts) {
+        if (rouletteMuted) return;
+        const ac = getAudioCtx();
+        if (!ac) return;
+        const { freq = 440, freqEnd = null, type = 'sine',
+                duration = 0.2, gain = 0.15, delay = 0, attack = 0.005 } = opts;
+        const now = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (freqEnd !== null) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), now + duration);
+        }
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(gain, now + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(g).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.03);
+    }
+
+    function noise(opts) {
+        if (rouletteMuted) return;
+        const ac = getAudioCtx();
+        if (!ac) return;
+        const { duration = 0.15, gain = 0.12, delay = 0,
+                filterFreq = 2500, filterQ = 1.2, type = 'bandpass' } = opts;
+        const now = ac.currentTime + delay;
+        const len = Math.floor(ac.sampleRate * duration);
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const filter = ac.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = filterFreq;
+        filter.Q.value = filterQ;
+        const g = ac.createGain();
+        g.gain.setValueAtTime(gain, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        src.connect(filter).connect(g).connect(ac.destination);
+        src.start(now);
+        src.stop(now + duration + 0.03);
+    }
+
+    // ============ ТЕМАТИЧЕСКИЕ ЗВУКИ РУЛЕТКИ ============
+
+    // Фишка на сукно — глухой керамический «клац»
+    function sndChipPlace() {
+        noise({ duration: 0.03, gain: 0.07, filterFreq: 2200, filterQ: 2.5 });
+        tone({ freq: 620, freqEnd: 380, type: 'triangle', duration: 0.05, gain: 0.05 });
+    }
+
+    // Снятие фишки — обратный «поп»
+    function sndChipRemove() {
+        tone({ freq: 380, freqEnd: 620, type: 'triangle', duration: 0.06, gain: 0.05 });
+        noise({ duration: 0.025, gain: 0.04, filterFreq: 1800, filterQ: 3 });
+    }
+
+    // Подтверждение ставки — двухтоновое «динь-дон»
+    function sndConfirm() {
+        tone({ freq: 660, type: 'sine', duration: 0.1, gain: 0.07 });
+        tone({ freq: 880, type: 'sine', duration: 0.14, gain: 0.08, delay: 0.08 });
+    }
+
+    // Тик таймера (последние 5 секунд)
+    function sndCountdownTick() {
+        tone({ freq: 880, type: 'square', duration: 0.045, gain: 0.05 });
+        tone({ freq: 1760, type: 'sine', duration: 0.03, gain: 0.02, delay: 0.005 });
+    }
+
+    // Финальный тик (когда стартует спин)
+    function sndCountdownFinal() {
+        tone({ freq: 1320, type: 'triangle', duration: 0.12, gain: 0.08 });
+        tone({ freq: 660, type: 'sine', duration: 0.2, gain: 0.05, delay: 0.02 });
+    }
+
+    // Выпуск шарика — механический «вжух»
+    function sndSpinRelease() {
+        noise({ duration: 0.45, gain: 0.07, filterFreq: 1800, filterQ: 0.7 });
+        tone({ freq: 280, freqEnd: 120, type: 'sine', duration: 0.35, gain: 0.05, delay: 0.05 });
+        // Короткий металлический «цок» в момент схода шарика
+        noise({ duration: 0.04, gain: 0.05, filterFreq: 4000, filterQ: 3, delay: 0.08 });
+    }
+
+    // Шарик катится по дорожке (один «тик» ~каждые 150 мс)
+    function sndRollingTick() {
+        noise({ duration: 0.02, gain: 0.018, filterFreq: 900, filterQ: 2.5 });
+        tone({ freq: 420, freqEnd: 380, type: 'triangle', duration: 0.03, gain: 0.015 });
+    }
+
+    // Шарик бьётся о разделитель кармана — металлический «тик»
+    function sndPocketClick(intensity = 1) {
+        const f = 1200 + Math.random() * 500;
+        noise({ duration: 0.018, gain: 0.05 * intensity, filterFreq: f, filterQ: 4 });
+        tone({ freq: f * 0.65, freqEnd: f * 0.35, type: 'triangle',
+               duration: 0.06, gain: 0.035 * intensity });
+    }
+
+    // Финальный стук приземления шарика
+    function sndSettle() {
+        tone({ freq: 300, freqEnd: 70, type: 'sine', duration: 0.18, gain: 0.11 });
+        noise({ duration: 0.08, gain: 0.08, filterFreq: 1400, filterQ: 1.5 });
+    }
+
+    // Малый выигрыш
+    function sndWinSmall() {
+        [523.25, 659.25, 783.99].forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.17, gain: 0.08, delay: i * 0.09 });
+        });
+    }
+
+    // Средний выигрыш
+    function sndWinMedium() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.2, gain: 0.08, delay: i * 0.09 });
+        });
+        [523.25, 659.25, 783.99].forEach(f => {
+            tone({ freq: f, type: 'sine', duration: 0.5, gain: 0.07, delay: 0.42 });
+        });
+    }
+
+    // Большой выигрыш (5x+) — фанфара + монетки
+    function sndWinBig() {
+        const seq = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+        seq.forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.22, gain: 0.09, delay: i * 0.09 });
+        });
+        [523.25, 659.25, 783.99, 1046.5].forEach(f => {
+            tone({ freq: f, type: 'sine', duration: 0.7, gain: 0.08, delay: 0.6 });
+        });
+        for (let i = 0; i < 5; i++) setTimeout(sndCoinDrop, 200 + i * 80);
+    }
+
+    // Джекпот-выигрыш (Zero x50 или огромный стек)
+    function sndJackpot() {
+        const seq = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568];
+        seq.forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.26, gain: 0.10, delay: i * 0.09 });
+            tone({ freq: f * 2, type: 'sine', duration: 0.18, gain: 0.04, delay: i * 0.09 });
+        });
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(f => {
+            tone({ freq: f, type: 'sine', duration: 0.9, gain: 0.085, delay: 0.62 });
+        });
+        for (let i = 0; i < 12; i++) setTimeout(sndCoinDrop, 120 + i * 70);
+    }
+
+    function sndCoinDrop() {
+        const f = 1800 + Math.random() * 800;
+        tone({ freq: f, freqEnd: f * 0.6, type: 'triangle', duration: 0.06, gain: 0.045 });
+        noise({ duration: 0.02, gain: 0.02, filterFreq: f * 1.5, filterQ: 4 });
+    }
+
+    // Проигрыш — грустный тромбон
+    function sndLoss() {
+        const notes = [392, 370, 349.23, 329.63];
+        notes.forEach((f, i) => {
+            tone({ freq: f, freqEnd: f * 0.92, type: 'sawtooth',
+                   duration: 0.28, gain: 0.08, delay: i * 0.18 });
+        });
+        tone({ freq: 261.63, freqEnd: 246.94, type: 'sawtooth',
+               duration: 0.6, gain: 0.09, delay: 0.75 });
+    }
+
+    // Клик по UI
+    function sndUIClick() {
+        tone({ freq: 880, type: 'triangle', duration: 0.04, gain: 0.04 });
+    }
+
+    // ============ ПЛАНИРОВЩИК ЗВУКОВ СПИНА ============
+    function clearScheduledSounds() {
+        scheduledTimeouts.forEach(id => clearTimeout(id));
+        scheduledTimeouts = [];
+    }
+
+    function scheduleSound(fn, delay) {
+        const id = setTimeout(fn, delay);
+        scheduledTimeouts.push(id);
+    }
+
+    function playSpinSounds(duration) {
+        // Сход шарика
+        sndSpinRelease();
+
+        // Фаза катания: 12%..68% длительности
+        const rollStart = 0.12 * duration;
+        const rollEnd = 0.68 * duration;
+
+        // Тики катания каждые 150 мс
+        for (let t = rollStart; t < rollEnd; t += 150) {
+            scheduleSound(sndRollingTick, t);
+        }
+
+        // Фаза падения в карман: 68%..100%
+        const clickDelays = [0, 40, 90, 160, 250, 370, 530, 740, 1020, 1400];
+        clickDelays.forEach((d, i) => {
+            const intensity = 0.6 + Math.min(i, 9) * 0.045;
+            scheduleSound(() => sndPocketClick(intensity), rollEnd + d);
+        });
+
+        // Финальный стук
+        scheduleSound(sndSettle, duration - 120);
+    }
+
+    function initSoundToggle() {
+        if (rouletteSoundInitialized) return;
+        rouletteSoundInitialized = true;
+        const toggle = document.getElementById('roulette-sound-toggle');
+        if (!toggle) return;
+        toggle.textContent = rouletteMuted ? '🔇' : '🔊';
+        toggle.classList.toggle('muted', rouletteMuted);
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            rouletteMuted = !rouletteMuted;
+            toggle.textContent = rouletteMuted ? '🔇' : '🔊';
+            toggle.classList.toggle('muted', rouletteMuted);
+            if (rouletteMuted) {
+                clearScheduledSounds();
+            } else {
+                tone({ freq: 660, type: 'sine', duration: 0.1, gain: 0.08 });
+            }
+        });
+    }
+
     // ============ КОНСТАНТЫ ============
     const RED_NUMBERS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
-    const ZERO_ZERO = 37; // внутренний код для "00"
+    const ZERO_ZERO = 37;
 
     const WHEEL_ORDER = [
         0, 28, 9, 26, 30, 11, 7, 20, 32, 17, 5, 22, 34, 15, 3, 24, 36, 13, 1,
@@ -27,20 +269,19 @@
     const SECTOR_STEP = (Math.PI * 2) / WHEEL_ORDER.length;
     const TOP_ANGLE = -Math.PI / 2;
 
-    // Множители
-    const MULTIPLIER_ZERO = 50;       // 0 и 00 → x50
-    const MULTIPLIER_STRAIGHT = 36;   // 1–36 → x36
-    const MULTIPLIER_OUTSIDE_2 = 2;   // Red/Black/Even/Odd/Low/High
-    const MULTIPLIER_OUTSIDE_3 = 3;   // Dozen/Column
-    const MAX_BETS = 3; // максимум ставок за раунд
+    const MULTIPLIER_ZERO = 50;
+    const MULTIPLIER_STRAIGHT = 36;
+    const MULTIPLIER_OUTSIDE_2 = 2;
+    const MULTIPLIER_OUTSIDE_3 = 3;
+    const MAX_BETS = 3;
 
     // ============ СОСТОЯНИЕ ============
     let currentAngle = 0;
     let spinning = false;
     let animationId = null;
 
-    let placedBets = [];               // [{ data, el, amount, item }]
-    let selectedInventoryItem = null;  // «заряженный» предмет
+    let placedBets = [];
+    let selectedInventoryItem = null;
 
     let ballAngle = TOP_ANGLE;
     let ballRadius = 0;
@@ -48,7 +289,7 @@
     let isWaitingForNextGame = true;
     let isBetConfirmed = false;
     let confirmedTotal = 0;
-    let confirmedBets = [];            // копия placedBets на момент подтверждения
+    let confirmedBets = [];
     let countdownInterval = null;
     let remainingTime = 15;
     const ROUND_TIME = 20;
@@ -90,26 +331,22 @@
         tableEl.innerHTML = '';
         const cells = [];
 
-        // Зеро 0
         cells.push({
             rowStart: 1, rowEnd: 2, colStart: 1, colEnd: 2,
             type: 'straight', number: 0, multiplier: MULTIPLIER_ZERO,
             label: '0', colorClass: 'cell-green cell-zero'
         });
-        // Зеро 00
         cells.push({
             rowStart: 2, rowEnd: 3, colStart: 1, colEnd: 2,
             type: 'straight', number: ZERO_ZERO, multiplier: MULTIPLIER_ZERO,
             label: '00', colorClass: 'cell-green cell-zero cell-double-zero'
         });
-        // Пустая клетка
         cells.push({
             rowStart: 3, rowEnd: 4, colStart: 1, colEnd: 2,
             type: 'empty', multiplier: 0,
             label: '', colorClass: 'cell-empty'
         });
 
-        // 1..36
         for (let n = 1; n <= 36; n++) {
             const row = ((n - 1) % 3) + 1;
             const col = Math.floor((n - 1) / 3) + 2;
@@ -122,7 +359,6 @@
             });
         }
 
-        // Колонки 2:1
         for (let c = 1; c <= 3; c++) {
             cells.push({
                 rowStart: c, rowEnd: c + 1,
@@ -132,7 +368,6 @@
             });
         }
 
-        // Дюжины
         [
             { index: 1, label: '1st 12', colStart: 2,  colEnd: 6 },
             { index: 2, label: '2nd 12', colStart: 6,  colEnd: 10 },
@@ -146,7 +381,6 @@
             });
         });
 
-        // Внешние
         [
             { type: 'low',   label: '1-18',  colStart: 2,  colEnd: 4,  multiplier: MULTIPLIER_OUTSIDE_2 },
             { type: 'even',  label: 'EVEN',  colStart: 4,  colEnd: 6,  multiplier: MULTIPLIER_OUTSIDE_2 },
@@ -201,13 +435,11 @@
 
         const existingIndex = placedBets.findIndex(b => b.el === cellEl);
 
-        // === Ставка предметом ===
         if (selectedInventoryItem) {
-            // Есть ли уже ставка предметом на другой клетке?
             const itemBetIndex = placedBets.findIndex(b => b.item);
 
             if (existingIndex !== -1 && placedBets[existingIndex].item) {
-                // Клик по той же клетке — убираем предмет-ставку и разряжаем предмет
+                sndChipRemove();
                 removeChipVisual(cellEl);
                 placedBets.splice(existingIndex, 1);
                 selectedInventoryItem = null;
@@ -219,19 +451,17 @@
             }
 
             if (existingIndex !== -1) {
-                // Клик по клетке с денежной ставкой — убираем её
                 removeChipVisual(cellEl);
                 placedBets.splice(existingIndex, 1);
             }
 
-            // Снимаем предыдущую предмет-ставку, если была
             if (itemBetIndex !== -1 && itemBetIndex < placedBets.length) {
                 const old = placedBets[itemBetIndex];
                 removeChipVisual(old.el);
                 placedBets.splice(itemBetIndex, 1);
             }
 
-            // Ставим предмет на эту клетку
+            sndChipPlace();
             const newBet = {
                 data: cellData,
                 el: cellEl,
@@ -244,9 +474,8 @@
             return;
         }
 
-        // === Денежная ставка ===
         if (existingIndex !== -1) {
-            // Убираем существующую денежную ставку
+            sndChipRemove();
             removeChipVisual(cellEl);
             placedBets.splice(existingIndex, 1);
             updateBetsDisplay();
@@ -260,6 +489,7 @@
             return;
         }
 
+        sndChipPlace();
         placedBets.push({
             data: cellData,
             el: cellEl,
@@ -271,17 +501,12 @@
     }
 
     function canAddBet(cellEl) {
-        // Клик по занятой клетке — всегда снятие, разрешаем
         if (placedBets.some(b => b.el === cellEl)) return true;
-
-        // Ставка предметом: если предмет уже где-то стоит, он «переезжает» — не увеличивает счёт
         if (selectedInventoryItem && placedBets.some(b => b.item)) return true;
-
         return placedBets.length < MAX_BETS;
     }
 
     function addChipVisual(cellEl, amount, isItem) {
-        // Удаляем предыдущую фишку, если была
         const old = cellEl.querySelector('.bet-chip');
         if (old) old.remove();
 
@@ -307,7 +532,6 @@
         });
     }
 
-    // ============ ОТОБРАЖЕНИЕ СТАВОК ============
     function updateBetsDisplay() {
         const amountEl = document.getElementById('current-bet-amount');
         const countEl = document.getElementById('current-bet-count');
@@ -335,11 +559,9 @@
             }
         }
 
-        // Кнопки отмены / очистки
         if (undoBtn) undoBtn.disabled = count === 0;
         if (clearBtn) clearBtn.disabled = count === 0;
 
-        // Визуально гасим пустые клетки, когда лимит достигнут
         document.querySelectorAll('.bet-cell').forEach(c => {
             if (c.classList.contains('cell-empty')) return;
             const occupied = c.classList.contains('has-bet');
@@ -351,17 +573,16 @@
         });
     }
 
-    // ============ ОТМЕНА / ОЧИСТКА ============
     function undoLastBet() {
         if (spinning || isBetConfirmed) return;
         if (placedBets.length === 0) return;
 
+        sndChipRemove();
         const last = placedBets[placedBets.length - 1];
         removeChipVisual(last.el);
         placedBets.pop();
 
         if (last.item) {
-            // Возвращаем предмет в «заряженное» состояние
             selectedInventoryItem = null;
             betAmountInput.disabled = false;
             betAmountInput.style.opacity = '1';
@@ -375,6 +596,7 @@
         if (spinning || isBetConfirmed) return;
         if (placedBets.length === 0) return;
 
+        sndChipRemove();
         clearAllChips();
         const hadItem = placedBets.some(b => b.item);
         placedBets = [];
@@ -389,10 +611,8 @@
         updateBetsDisplay();
     }
 
-    // ============ БЛОКИРОВКА ============
     function toggleInputs(disabled) {
         if (betAmountInput) {
-            // Не блокируем, если «заряжен» предмет — он и так держит disabled
             if (!selectedInventoryItem) {
                 betAmountInput.disabled = disabled;
                 betAmountInput.style.opacity = disabled ? '0.5' : '1';
@@ -417,7 +637,7 @@
         if (clearBtn) clearBtn.disabled = disabled || placedBets.length === 0;
     }
 
-    // ============ РИСОВАНИЕ КОЛЕСА ============
+    // ============ РИСОВАНИЕ ============
     function drawWheel() {
         const size = canvas.width;
         const cx = size / 2, cy = size / 2;
@@ -678,21 +898,16 @@
             return;
         }
 
-        // Считаем общую сумму
         const total = placedBets.reduce((s, b) => s + b.amount, 0);
         const currentBalance = window.globalBalance || 0;
-
-        // Есть ли ставка предметом?
         const itemBet = placedBets.find(b => b.item);
 
-        // Проверяем наличие всех предметов в инвентаре
         if (itemBet) {
             const inventory = window.InventoryManager ? window.InventoryManager.getInventory() : [];
             const exists = inventory.some(i => i.id === itemBet.item.id);
             if (!exists) {
                 resultText.innerHTML = '❌ Предмет больше не доступен!';
                 resultText.className = 'result-lose';
-                // Снимаем предмет-ставку
                 removeChipVisual(itemBet.el);
                 placedBets = placedBets.filter(b => b !== itemBet);
                 selectedInventoryItem = null;
@@ -704,7 +919,6 @@
             }
         }
 
-        // Считаем денежную часть
         const moneyTotal = placedBets.filter(b => !b.item).reduce((s, b) => s + b.amount, 0);
 
         if (moneyTotal > currentBalance) {
@@ -713,12 +927,10 @@
             return;
         }
 
-        // Списываем деньги
         if (moneyTotal > 0) {
             window.globalBalance -= moneyTotal;
         }
 
-        // Удаляем предмет из инвентаря
         if (itemBet && window.InventoryManager) {
             window.InventoryManager.removeItem(itemBet.item.id);
         }
@@ -726,6 +938,9 @@
         confirmedBets = placedBets.map(b => ({ ...b }));
         confirmedTotal = total;
         isBetConfirmed = true;
+
+        // Звук подтверждения
+        sndConfirm();
 
         updateBalanceDisplay();
         updateInventoryDisplay();
@@ -750,13 +965,19 @@
         isWaitingForNextGame = false;
         timerBox.classList.add('hidden');
 
-        // ⬇⬇⬇ НОВОЕ: сигнал «игра началась» ⬇⬇⬇
         if (window.rouletteOnline && window.rouletteOnline.onGameStart) {
             window.rouletteOnline.onGameStart();
         }
 
         resultText.innerHTML = '🎯 Вращение...';
         resultText.className = '';
+
+        // Разогреваем аудио в пользовательском жесте (если ещё не)
+        getAudioCtx();
+
+        // Звуки спина
+        sndCountdownFinal();
+        playSpinSounds(5800);
 
         const outcome = Math.floor(Math.random() * 38);
 
@@ -776,13 +997,14 @@
             let totalWin = 0;
             let wonCount = 0;
             let lostMoney = 0;
+            let hasZeroWin = false;
 
             confirmedBets.forEach(bet => {
                 const won = checkWin(bet.data, outcome);
                 if (won) {
                     totalWin += bet.amount * bet.data.multiplier;
                     wonCount++;
-                    // Подсветка выигравшей фишки
+                    if (bet.data.type === 'straight' && isZero(outcome)) hasZeroWin = true;
                     if (bet.el) {
                         const chip = bet.el.querySelector('.bet-chip');
                         if (chip) chip.classList.add('won');
@@ -797,6 +1019,21 @@
             });
 
             const profit = totalWin - confirmedTotal;
+
+            // ============ ЗВУК РЕЗУЛЬТАТА ============
+            if (totalWin > 0) {
+                if (hasZeroWin || totalWin >= confirmedTotal * 20) {
+                    sndJackpot();
+                } else if (totalWin >= confirmedTotal * 5) {
+                    sndWinBig();
+                } else if (profit > 0) {
+                    sndWinMedium();
+                } else {
+                    sndWinSmall();
+                }
+            } else {
+                sndLoss();
+            }
 
             if (totalWin > 0) {
                 window.globalBalance += totalWin;
@@ -834,11 +1071,9 @@
             window.rouletteOnline.resolveRound(outcome, checkWin);
         }
 
-        // Сброс
         isBetConfirmed = false;
         confirmedBets = [];
 
-        // Стираем фишки через паузу
         setTimeout(() => {
             clearAllChips();
             placedBets = [];
@@ -866,7 +1101,6 @@
         document.querySelectorAll('.bet-cell').forEach(el => {
             if (el.classList.contains('cell-outside') || el.classList.contains('cell-empty')) return;
             const txt = el.textContent.trim();
-            // Учитываем, что в клетке может быть текст + фишка — берём первый текстовый узел
             if (txt.startsWith(target)) {
                 el.classList.add('winning');
             }
@@ -900,7 +1134,11 @@
             remainingTime--;
             updateTimerUI();
 
-            if (remainingTime <= 5 && remainingTime > 0) timerBox.classList.add('urgent');
+            if (remainingTime <= 5 && remainingTime > 0) {
+                timerBox.classList.add('urgent');
+                // Тик обратного отсчёта
+                sndCountdownTick();
+            }
 
             if (remainingTime <= 0) {
                 clearInterval(countdownInterval);
@@ -1034,7 +1272,7 @@
                 if (spinning || isBetConfirmed) return;
 
                 if (selectedInventoryItem && selectedInventoryItem.id === item.id) {
-                    // Снимаем выбор → убираем предмет-ставку со стола
+                    sndChipRemove();
                     selectedInventoryItem = null;
                     betAmountInput.disabled = false;
                     betAmountInput.style.opacity = '1';
@@ -1044,7 +1282,7 @@
                         placedBets = placedBets.filter(b => b !== itemBet);
                     }
                 } else {
-                    // Ставим новый предмет — снимаем предыдущий (если был)
+                    sndUIClick();
                     const oldItemBet = placedBets.find(b => b.item);
                     if (oldItemBet) {
                         removeChipVisual(oldItemBet.el);
@@ -1069,13 +1307,12 @@
 
         const wrapperWidth = wrapper.clientWidth || 420;
         const isMobile = window.innerWidth <= 900;
-        
-        // На мобилках жестко ограничиваем максимальный размер колеса (320px)
-        const maxSize = isMobile 
-            ? Math.min(wrapperWidth, 320) 
+
+        const maxSize = isMobile
+            ? Math.min(wrapperWidth, 320)
             : Math.min(wrapperWidth, window.innerHeight * 0.55, 480);
-            
-        const size = Math.max(240, maxSize); // Минимум 240px
+
+        const size = Math.max(240, maxSize);
 
         canvas.width = size;
         canvas.height = size;
@@ -1094,12 +1331,21 @@
         updateInventoryDisplay();
         updateBetsDisplay();
 
+        // Инициализация кнопки звука
+        initSoundToggle();
+
+        // Разогрев аудио на первом клике
+        const ensureAudioReady = () => getAudioCtx();
+        document.addEventListener('click', ensureAudioReady, { once: true });
+        document.addEventListener('touchstart', ensureAudioReady, { once: true });
+
         resizeCanvas();
         window.addEventListener('resize', resizeCanvas);
 
         document.querySelectorAll('.quick-bet').forEach(btn => {
             btn.addEventListener('click', () => {
                 if (spinning || isBetConfirmed) return;
+                sndUIClick();
                 const amount = parseFloat(btn.dataset.amount);
                 betAmountInput.value = amount;
             });

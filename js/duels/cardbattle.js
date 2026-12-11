@@ -6,6 +6,296 @@
     const cbHelpBtn = document.getElementById('cb-help-btn');
     const cbHelpClose = document.getElementById('cb-help-close');
 
+    // ============ ЗВУКОВОЙ ДВИЖОК (Web Audio API) ============
+    let audioCtx = null;
+    let cbMuted = false;
+    let cbSoundInitialized = false;
+
+    function getAudioCtx() {
+        if (!audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+    }
+
+    function tone(opts) {
+        if (cbMuted) return;
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const { freq = 440, freqEnd = null, type = 'sine',
+                duration = 0.2, gain = 0.15, delay = 0, attack = 0.005 } = opts;
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (freqEnd !== null) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), now + duration);
+        }
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(gain, now + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.03);
+    }
+
+    function noise(opts) {
+        if (cbMuted) return;
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const { duration = 0.15, gain = 0.12, delay = 0,
+                filterFreq = 2500, filterQ = 1.2, type = 'bandpass' } = opts;
+        const now = ctx.currentTime + delay;
+        const len = Math.floor(ctx.sampleRate * duration);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = filterFreq;
+        filter.Q.value = filterQ;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(gain, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        src.connect(filter).connect(g).connect(ctx.destination);
+        src.start(now);
+        src.stop(now + duration + 0.03);
+    }
+
+    // ============ RPG-ЗВУКИ КАРТОЧНЫХ БОЁВ ============
+
+    function sndCardWhoosh() {
+        noise({ duration: 0.12, gain: 0.07, filterFreq: 3500, filterQ: 0.9 });
+    }
+
+    function sndPunch() {
+        tone({ freq: 100, freqEnd: 60, type: 'sine', duration: 0.18, gain: 0.18 });
+        noise({ duration: 0.09, gain: 0.10, filterFreq: 800, filterQ: 1 });
+    }
+
+    function sndSwordHit() {
+        noise({ duration: 0.11, gain: 0.12, filterFreq: 5000, filterQ: 2 });
+        tone({ freq: 880, freqEnd: 440, type: 'triangle', duration: 0.14, gain: 0.08 });
+        tone({ freq: 200, freqEnd: 110, type: 'square', duration: 0.16, gain: 0.05, delay: 0.02 });
+    }
+
+    function sndHeavyHit() {
+        tone({ freq: 80, freqEnd: 40, type: 'sawtooth', duration: 0.32, gain: 0.16 });
+        noise({ duration: 0.2, gain: 0.13, filterFreq: 600, filterQ: 0.8 });
+    }
+
+    function sndCrit() {
+        tone({ freq: 150, freqEnd: 50, type: 'sawtooth', duration: 0.5, gain: 0.18 });
+        noise({ duration: 0.24, gain: 0.15, filterFreq: 1500, filterQ: 0.8 });
+        tone({ freq: 1000, freqEnd: 500, type: 'square', duration: 0.2, gain: 0.06, delay: 0.05 });
+    }
+
+    function sndMagicCast() {
+        tone({ freq: 200, freqEnd: 800, type: 'sine', duration: 0.24, gain: 0.08 });
+        noise({ duration: 0.2, gain: 0.06, filterFreq: 2000, filterQ: 1.5 });
+    }
+
+    function sndFireMagic() {
+        noise({ duration: 0.35, gain: 0.10, filterFreq: 1200, filterQ: 0.5 });
+        tone({ freq: 300, freqEnd: 150, type: 'sawtooth', duration: 0.3, gain: 0.06 });
+        noise({ duration: 0.1, gain: 0.06, filterFreq: 4000, filterQ: 1.6, delay: 0.1 });
+    }
+
+    function sndShieldUp() {
+        tone({ freq: 440, freqEnd: 660, type: 'triangle', duration: 0.2, gain: 0.09 });
+        tone({ freq: 660, freqEnd: 880, type: 'sine', duration: 0.24, gain: 0.06, delay: 0.05 });
+    }
+
+    function sndShieldAbsorb() {
+        tone({ freq: 1200, type: 'sine', duration: 0.11, gain: 0.08 });
+        tone({ freq: 1600, type: 'sine', duration: 0.14, gain: 0.05, delay: 0.02 });
+    }
+
+    function sndHeal() {
+        tone({ freq: 523.25, type: 'sine', duration: 0.22, gain: 0.08 });
+        tone({ freq: 659.25, type: 'sine', duration: 0.28, gain: 0.07, delay: 0.06 });
+        tone({ freq: 783.99, type: 'triangle', duration: 0.22, gain: 0.05, delay: 0.12 });
+    }
+
+    function sndBuffApply() {
+        tone({ freq: 587.33, type: 'sine', duration: 0.14, gain: 0.07 });
+        tone({ freq: 880, type: 'sine', duration: 0.18, gain: 0.06, delay: 0.07 });
+    }
+
+    function sndDebuffApply() {
+        tone({ freq: 300, freqEnd: 200, type: 'triangle', duration: 0.22, gain: 0.08 });
+    }
+
+    function sndPoisonTick() {
+        noise({ duration: 0.15, gain: 0.08, filterFreq: 400, filterQ: 3 });
+        tone({ freq: 200, freqEnd: 100, type: 'sine', duration: 0.18, gain: 0.05 });
+    }
+
+    function sndBurnTick() {
+        noise({ duration: 0.1, gain: 0.09, filterFreq: 3000, filterQ: 1.2 });
+        noise({ duration: 0.08, gain: 0.07, filterFreq: 4500, filterQ: 1.5, delay: 0.05 });
+    }
+
+    function sndBleedTick() {
+        tone({ freq: 800, freqEnd: 300, type: 'sine', duration: 0.14, gain: 0.07 });
+    }
+
+    function sndFreeze() {
+        tone({ freq: 1400, type: 'sine', duration: 0.14, gain: 0.06 });
+        tone({ freq: 1800, type: 'sine', duration: 0.12, gain: 0.05, delay: 0.06 });
+        tone({ freq: 2200, type: 'sine', duration: 0.1, gain: 0.04, delay: 0.12 });
+    }
+
+    function sndCardDraw() {
+        noise({ duration: 0.09, gain: 0.06, filterFreq: 4000, filterQ: 1 });
+        noise({ duration: 0.08, gain: 0.05, filterFreq: 3000, filterQ: 1.2, delay: 0.06 });
+    }
+
+    function sndSelfDamage() {
+        tone({ freq: 200, freqEnd: 80, type: 'sawtooth', duration: 0.38, gain: 0.12 });
+        noise({ duration: 0.2, gain: 0.06, filterFreq: 500, filterQ: 0.8 });
+    }
+
+    function sndMiss() {
+        noise({ duration: 0.18, gain: 0.06, filterFreq: 2500, filterQ: 0.6 });
+    }
+
+    function sndTimerWarning() {
+        tone({ freq: 880, type: 'square', duration: 0.05, gain: 0.05 });
+    }
+
+    function sndWin() {
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        notes.forEach((f, i) => {
+            tone({ freq: f, type: 'triangle', duration: 0.35, gain: 0.09, delay: i * 0.08 });
+        });
+        [523.25, 659.25, 783.99].forEach(f => {
+            tone({ freq: f, type: 'sine', duration: 0.7, gain: 0.09, delay: 0.45 });
+        });
+    }
+
+    function sndLose() {
+        const notes = [392, 329.63, 261.63, 196];
+        notes.forEach((f, i) => {
+            tone({ freq: f, type: 'sine', duration: 0.4, gain: 0.1, delay: i * 0.15 });
+        });
+    }
+
+    function sndPush() {
+        tone({ freq: 440, type: 'sine', duration: 0.2, gain: 0.08 });
+        tone({ freq: 440, type: 'sine', duration: 0.25, gain: 0.07, delay: 0.2 });
+    }
+
+    // Палитра звука по идентичности карты
+    function playCardSound(card) {
+        if (cbMuted) return;
+        sndCardWhoosh();
+        switch (card.name) {
+            case 'Удар':
+                setTimeout(sndPunch, 80); break;
+            case 'Клинок':
+            case 'Мощный удар':
+                setTimeout(card.name === 'Мощный удар' ? sndHeavyHit : sndSwordHit, 80); break;
+            case 'Комбо':
+                setTimeout(() => { sndPunch(); setTimeout(sndPunch, 110); setTimeout(sndPunch, 220); }, 80);
+                break;
+            case 'Огненный шар':
+            case 'Метеор':
+            case 'Огненный вихрь':
+                setTimeout(sndFireMagic, 90); break;
+            case 'Пламенный хлыст':
+            case 'Стена огня':
+                setTimeout(sndFireMagic, 80); break;
+            case 'Выжигание':
+                setTimeout(sndFireMagic, 80); setTimeout(sndBurnTick, 220); break;
+            case 'Отравленный клинок':
+            case 'Токсичное облако':
+            case 'Заражение':
+                setTimeout(sndSwordHit, 90); setTimeout(sndPoisonTick, 240); break;
+            case 'Разрез':
+            case 'Кровотечение':
+            case 'Кровавый ритуал':
+                setTimeout(sndSwordHit, 90); setTimeout(sndBleedTick, 240); break;
+            case 'Казнь':
+            case 'Ультиматум':
+            case 'Темный пакт':
+            case 'Ритуал':
+                setTimeout(sndCrit, 90); break;
+            case 'Вампиризм':
+            case 'Сифон':
+                setTimeout(sndSwordHit, 80); setTimeout(sndHeal, 240); break;
+            case 'Лечение':
+            case 'Быстрое лечение':
+            case 'Благословение':
+            case 'Феникс':
+            case 'Антидот':
+                setTimeout(sndHeal, 80); break;
+            case 'Регенерация':
+                setTimeout(sndBuffApply, 80); break;
+            case 'Блок':
+            case 'Барьер':
+            case 'Укрепление':
+            case 'Кровавый щит':
+                setTimeout(sndShieldUp, 80); break;
+            case 'Ярость':
+            case 'Удача':
+            case 'Прилив сил':
+            case 'Счастливый случай':
+            case 'Шипы':
+            case 'Отражение':
+            case 'Уклонение':
+            case 'Амулет':
+            case 'Броня':
+            case 'Слабость':
+                setTimeout(sndBuffApply, 80); break;
+            case 'Уязвимость':
+            case 'Слепота':
+                setTimeout(sndDebuffApply, 80); break;
+            case 'Заморозка':
+                setTimeout(sndFreeze, 90); break;
+            case 'Песчаная буря':
+                setTimeout(sndMagicCast, 80); setTimeout(sndMiss, 200); break;
+            case 'Проклятая книга':
+                setTimeout(sndSelfDamage, 90); setTimeout(sndCardDraw, 200); break;
+            case 'Кража':
+                setTimeout(sndCardDraw, 100); break;
+            case 'Азарт':
+            case 'Хаос':
+                setTimeout(sndMagicCast, 90); break;
+            case 'Возмездие':
+                setTimeout(sndHeavyHit, 90); break;
+            case 'Вихрь':
+                setTimeout(sndMagicCast, 80); setTimeout(sndSwordHit, 200); break;
+            case 'Прозрение':
+            case 'Чтение мыслей':
+                setTimeout(sndMagicCast, 90); break;
+            default:
+                if (card.type === 'action') setTimeout(sndSwordHit, 90);
+                else setTimeout(sndBuffApply, 80);
+        }
+    }
+
+    function initSoundToggle() {
+        if (cbSoundInitialized) return;
+        cbSoundInitialized = true;
+        const toggle = document.getElementById('cb-sound-toggle');
+        if (!toggle) return;
+        toggle.textContent = cbMuted ? '🔇' : '🔊';
+        toggle.classList.toggle('muted', cbMuted);
+        toggle.addEventListener('click', () => {
+            cbMuted = !cbMuted;
+            toggle.textContent = cbMuted ? '🔇' : '🔊';
+            toggle.classList.toggle('muted', cbMuted);
+            if (!cbMuted) tone({ freq: 660, type: 'sine', duration: 0.1, gain: 0.08 });
+        });
+    }
+
     // ============ КОЛОДА КАРТ ============
     const CARDS = {
         // Common
@@ -132,6 +422,7 @@
             turnTimerRemaining--;
             cbTurnTimerEl.textContent = turnTimerRemaining;
             if (turnTimerRemaining <= 10) cbTurnTimerEl.classList.add('warning');
+            if (turnTimerRemaining <= 5 && turnTimerRemaining > 0) sndTimerWarning();
 
             if (turnTimerRemaining <= 0) {
                 stopTurnTimer();
@@ -328,9 +619,7 @@
                 youShield -= absorbed;
                 dmg -= absorbed;
             }
-            if (!isStatus && youArmor > 0 && dmg > 0) {
-                dmg = Math.floor(dmg * 0.5);
-            }
+            if (!isStatus && youArmor > 0 && dmg > 0) dmg = Math.floor(dmg * 0.5);
             if (youVulnerable > 0) dmg = Math.floor(dmg * 1.5);
             youHP = Math.max(0, youHP - dmg);
             return { hpLost: dmg, absorbed: absorbed };
@@ -342,9 +631,7 @@
                 oppShield -= absorbed;
                 dmg -= absorbed;
             }
-            if (!isStatus && oppArmor > 0 && dmg > 0) {
-                dmg = Math.floor(dmg * 0.5);
-            }
+            if (!isStatus && oppArmor > 0 && dmg > 0) dmg = Math.floor(dmg * 0.5);
             if (oppVulnerable > 0) dmg = Math.floor(dmg * 1.5);
             oppHP = Math.max(0, oppHP - dmg);
             return { hpLost: dmg, absorbed: absorbed };
@@ -355,10 +642,12 @@
         // Слепота: проверяем у АТАКУЮЩЕГО (промах)
         if (attackerIsPlayer && youBlind > 0) {
             youBlind--;
+            sndMiss();
             return { hpLost: 0, absorbed: 0, evaded: true, blindMiss: true };
         }
         if (!attackerIsPlayer && oppBlind > 0) {
             oppBlind--;
+            sndMiss();
             return { hpLost: 0, absorbed: 0, evaded: true, blindMiss: true };
         }
 
@@ -370,16 +659,20 @@
         // Уклонение: проверяем у ЦЕЛИ (защитника)
         if (attackerIsPlayer && oppEvasion > 0) {
             oppEvasion--;
+            sndMiss();
             return { hpLost: 0, absorbed: 0, evaded: true };
         }
         if (!attackerIsPlayer && youEvasion > 0) {
             youEvasion--;
+            sndMiss();
             return { hpLost: 0, absorbed: 0, evaded: true };
         }
 
         const target = attackerIsPlayer ? 'opp' : 'you';
         const result = applyCbDamage(target, dmg);
         const actualDamage = result.hpLost;
+
+        if (result.absorbed > 0) sndShieldAbsorb();
 
         if (actualDamage > 0) {
             if (attackerIsPlayer) {
@@ -836,6 +1129,7 @@
         for (let i = 0; i < count; i++) {
             if (hand.length < 10) hand.push({ id: drawCard(), revealed: false });
         }
+        sndCardDraw();
     }
 
     // ============ РАЗЫГРЫШ КАРТЫ ============
@@ -856,7 +1150,10 @@
         if (card.type === 'action' && buffsThisTurn > 0) return;
 
         hand.splice(index, 1);
+
+        playCardSound(card);
         applyCbCardEffect(card, isPlayer);
+
         renderCardBattle();
 
         if (youHP <= 0 || oppHP <= 0) { endCardBattle(); return; }
@@ -919,6 +1216,7 @@
         if (actor === 'you') {
             if (youSkipTurns > 0) {
                 youSkipTurns--;
+                sndFreeze();
                 logCbMessage(`❄️ Вы пропускаете ход (заморожены, осталось: ${youSkipTurns + 1})!`, 'system');
                 currentTurn = 'opp';
                 stopTurnTimer();
@@ -931,6 +1229,7 @@
             if (youRegen > 0) {
                 youRegen--;
                 youHP = Math.min(100, youHP + 5);
+                sndHeal();
                 logCbMessage(`💖 Регенерация: +5 HP`, 'system');
             }
             if (youWeak > 0) youWeak--;
@@ -944,6 +1243,7 @@
             } else {
                 if (youPoison > 0) {
                     youPoison--;
+                    sndPoisonTick();
                     let baseDmg = 5;
                     if (youShield > 0) {
                         let dmgToShield = Math.floor(baseDmg * 0.5);
@@ -959,6 +1259,7 @@
                 }
                 if (youBurn > 0) {
                     youBurn--;
+                    sndBurnTick();
                     let dmg = youBurnDmg;
                     let absorbed = Math.min(youShield, dmg);
                     youShield -= absorbed;
@@ -968,6 +1269,7 @@
                 }
                 if (youBleed > 0) {
                     youBleed--;
+                    sndBleedTick();
                     youHP = Math.max(0, youHP - 3);
                     logCbMessage(`Кровотечение: -3 HP (сквозь щит)`, 'system');
                 }
@@ -976,6 +1278,7 @@
         } else {
             if (oppSkipTurns > 0) {
                 oppSkipTurns--;
+                sndFreeze();
                 logCbMessage(`❄️ Соперник пропускает ход (осталось: ${oppSkipTurns + 1})!`, 'system');
                 renderCardBattle();
                 setTimeout(() => startCbTurn('you'), 1500);
@@ -985,6 +1288,7 @@
             if (oppRegen > 0) {
                 oppRegen--;
                 oppHP = Math.min(100, oppHP + 5);
+                sndHeal();
                 logCbMessage(`💖 Регенерация соперника: +5 HP`, 'system');
             }
             if (oppWeak > 0) oppWeak--;
@@ -1000,6 +1304,7 @@
             } else {
                 if (oppPoison > 0) {
                     oppPoison--;
+                    sndPoisonTick();
                     let baseDmg = 5;
                     if (oppShield > 0) {
                         let dmgToShield = Math.floor(baseDmg * 0.5);
@@ -1015,6 +1320,7 @@
                 }
                 if (oppBurn > 0) {
                     oppBurn--;
+                    sndBurnTick();
                     let dmg = oppBurnDmg;
                     let absorbed = Math.min(oppShield, dmg);
                     oppShield -= absorbed;
@@ -1024,6 +1330,7 @@
                 }
                 if (oppBleed > 0) {
                     oppBleed--;
+                    sndBleedTick();
                     oppHP = Math.max(0, oppHP - 3);
                     logCbMessage(`Кровотечение соперника: -3 HP (сквозь щит)`, 'system');
                 }
@@ -1355,6 +1662,7 @@
         let isPush = youHP <= 0 && oppHP <= 0;
 
         if (isPush) {
+            sndPush();
             D.flow.resolvePush();
             DOM.duelMessage.textContent = `🤝 ПУШ! Оба погибли. Ставка возвращена.`;
             DOM.duelMessage.className = 'duel-message';
@@ -1362,6 +1670,7 @@
             DOM.duelStatus.style.color = '#ffb400';
             setTimeout(() => D.flow.finalizeReturnButton(), 500);
         } else {
+            if (playerWins) sndWin(); else sndLose();
             D.flow.resolveDuel(playerWins, 'cardbattle');
         }
     }
@@ -1369,6 +1678,7 @@
     // ============ СТАНДАРТНЫЙ ИНТЕРФЕЙС ============
     function prepare(config) {
         DOM.cbArenaEl.style.display = 'flex';
+        initSoundToggle();
 
         const cg = D.state.currentGame;
         DOM.cbOppNameEl.textContent = cg.opponentName;
@@ -1388,6 +1698,7 @@
     function start() {
         DOM.rollBtn.style.display = 'none';
         D.state.isRolling = true;
+        getAudioCtx(); // разогреваем аудио в пользовательском жесте
         initCardBattle();
     }
 

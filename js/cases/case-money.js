@@ -244,10 +244,11 @@ function moneyStartWheelSpin(track, winIndex, winItem) {
 
     track.style.transition = 'none';
     track.style.transform = 'translate(0px, -50%)';
-    
+
     setTimeout(() => {
         track.style.transition = 'transform 3.5s cubic-bezier(0.1,0.7,0.1,1)';
         track.style.transform = `translate(${target}px, -50%)`;
+        if (window.CaseSounds) CaseSounds.play.spinSequence(3500);   // ← ДОБАВИТЬ
         setTimeout(() => moneyShowWinResult(winItem), 3500);
     }, 100);
 }
@@ -257,6 +258,7 @@ function moneyShowWinResult(winItem) {
     const winImage = document.getElementById('case-money-win-image');
     const winText = document.getElementById('case-money-win-text');
     if (!winDisplay || !winImage || !winText) return;
+    if (window.CaseSounds) CaseSounds.play.winTier(winItem.tier);
 
     winImage.src = winItem.img;
     winText.textContent = `Вы выиграли: ${winItem.name}!`;
@@ -284,6 +286,7 @@ function moneyOpenCase() {
     try {
         moneyIsSpinning = true;
         moneyUpdateButtonState();
+        if (window.CaseSounds) CaseSounds.play.caseOpen();
 
         window.globalBalance -= MONEY_CASE_PRICE;
         moneyUpdateBalanceDisplay();
@@ -331,6 +334,7 @@ function moneyOpenCase() {
 
     } catch (e) {
         console.error('Ошибка открытия денежного кейса:', e);
+        if (window.CaseSounds) CaseSounds.play.error();
         window.globalBalance += MONEY_CASE_PRICE;
         moneyUpdateBalanceDisplay();
         moneyResetCaseState();
